@@ -1,0 +1,162 @@
+[
+    {
+        "id": "motionv2v",
+        "title": "MotionV2V",
+        "url": "https://ryanndagreat.github.io/MotionV2V/",
+        "description": "Video-to-video motion transfer",
+        "spineText": "MotionV2V",
+        "colorIndex": 0,
+        "shelf": 0,
+        "position": 0
+    },
+    {
+        "id": "pixel-aligner",
+        "title": "Pixel Aligner",
+        "url": "https://ryanndagreat.github.io/Pixel-Aligner/",
+        "description": "Pixel-level image alignment",
+        "spineText": "Pixel Aligner",
+        "colorIndex": 1,
+        "shelf": 0,
+        "position": 1
+    },
+    {
+        "id": "batchpatch",
+        "title": "BatchPatch",
+        "url": "https://ryanndagreat.github.io/BatchPatch/patch_editor.html",
+        "description": "Batch image patching editor",
+        "spineText": "BatchPatch",
+        "colorIndex": 2,
+        "shelf": 0,
+        "position": 2
+    },
+    {
+        "id": "magick",
+        "title": "MAGICK",
+        "url": "https://ryanndagreat.github.io/MAGICK/",
+        "description": "Magic image generation toolkit",
+        "spineText": "MAGICK",
+        "colorIndex": 3,
+        "shelf": 0,
+        "position": 3
+    },
+    {
+        "id": "camera-stars",
+        "title": "Camera Stars",
+        "url": "https://ryanndagreat.github.io/camera_stars/index.html",
+        "description": "Camera star pattern effects",
+        "spineText": "Camera Stars",
+        "colorIndex": 4,
+        "shelf": 0,
+        "position": 4
+    },
+    {
+        "id": "mesh-warped-noise",
+        "title": "Mesh Warped Noise",
+        "url": "https://ryanndagreat.github.io/webeval-reactor/src/webgl.html",
+        "description": "Online mesh-based warped noise generator",
+        "spineText": "Warped Noise",
+        "colorIndex": 5,
+        "shelf": 0,
+        "position": 5
+    },
+    {
+        "id": "birdseye",
+        "title": "BirdsEye",
+        "url": "https://github.com/RyannDaGreat/BirdsEye",
+        "description": "Aerial visualization tool",
+        "spineText": "BirdsEye",
+        "colorIndex": 6,
+        "shelf": 0,
+        "position": 6
+    },
+    {
+        "id": "voicething",
+        "title": "VoiceThing",
+        "url": "https://github.com/RyannDaGreat/voicething",
+        "description": "Voice processing tool",
+        "spineText": "VoiceThing",
+        "colorIndex": 7,
+        "shelf": 0,
+        "position": 7
+    },
+    {
+        "id": "commonsource",
+        "title": "CommonSource",
+        "url": "https://github.com/RyannDaGreat/CommonSource",
+        "description": "Common source utilities",
+        "spineText": "CommonSource",
+        "colorIndex": 8,
+        "shelf": 1,
+        "position": 0
+    },
+    {
+        "id": "rp",
+        "title": "rp",
+        "url": "https://github.com/RyannDaGreat/rp",
+        "description": "Ryan's Python utility library",
+        "spineText": "rp",
+        "colorIndex": 9,
+        "shelf": 1,
+        "position": 1
+    },
+    {
+        "id": "figures",
+        "title": "Figures",
+        "url": "https://github.com/RyannDaGreat/Figures",
+        "description": "Figure generation utilities",
+        "spineText": "Figures",
+        "colorIndex": 10,
+        "shelf": 1,
+        "position": 2
+    },
+    {
+        "id": "images",
+        "title": "Images",
+        "url": "https://github.com/RyannDaGreat/Images",
+        "description": "Image collection repository",
+        "spineText": "Images",
+        "colorIndex": 11,
+        "shelf": 1,
+        "position": 3
+    },
+    {
+        "id": "diskvis",
+        "title": "DiskVis",
+        "url": "https://ryanndagreat.github.io/DiskVis",
+        "description": "Disk usage visualizer",
+        "spineText": "DiskVis",
+        "colorIndex": 12,
+        "shelf": 1,
+        "position": 4
+    },
+    {
+        "id": "lab-in-a-cube",
+        "title": "Lab in a Cube",
+        "url": "https://oneoverzero.pythonanywhere.com",
+        "description": "Interactive lab simulation",
+        "spineText": "Lab in a Cube",
+        "colorIndex": 13,
+        "shelf": 1,
+        "position": 5
+    },
+    {
+        "id": "warp-dither-game",
+        "title": "Warp Dither Game",
+        "url": "https://ryanndagreat.github.io/infinite_resolution_integral_noise_warping_code/web_demo_v3/",
+        "description": "Infinite resolution noise warping game",
+        "spineText": "Warp Dither",
+        "colorIndex": 14,
+        "shelf": 1,
+        "position": 6
+    },
+    {
+        "id": "infinite-gaussian-segment-tree",
+        "title": "Infinite Gaussian Segment Tree",
+        "url": "https://ryanndagreat.github.io/InfiniteGaussianSegmentTree/",
+        "description": "Gaussian segment tree data structure",
+        "spineText": "IGST",
+        "colorIndex": 15,
+        "shelf": 1,
+        "position": 7
+    }
+]

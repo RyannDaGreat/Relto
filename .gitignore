@@ -1,0 +1,10 @@
+node_modules/
+.DS_Store
+*.zip
+.claude_logs/
+.frenzy/
+scratchpad*.py
+scratchpad*.js
+__pycache__/
+package-lock.json
+node_modules/

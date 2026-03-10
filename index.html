@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Relto — Linking Library</title>
+    <style>
+        :root {
+            --bg-color: #0a0a0f;
+            --loading-font: 'Georgia', serif;
+            --loading-color: #8b7355;
+            --loading-size: 1.4rem;
+            --loading-fade-duration: 0.8s;
+            --overlay-z: 100;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: var(--bg-color);
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #loading {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--bg-color);
+            z-index: var(--overlay-z);
+            font-family: var(--loading-font);
+            font-size: var(--loading-size);
+            color: var(--loading-color);
+            letter-spacing: 0.15em;
+            transition: opacity var(--loading-fade-duration) ease-out;
+        }
+
+        #loading.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* Linking fade overlay — used during linking transition */
+        #link-fade {
+            position: fixed;
+            inset: 0;
+            background: white;
+            opacity: 0;
+            pointer-events: none;
+            z-index: calc(var(--overlay-z) + 1);
+            transition: opacity 0.6s ease-in;
+        }
+
+        #link-fade.active {
+            opacity: 1;
+        }
+    </style>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="loading">Linking...</div>
+    <div id="link-fade"></div>
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>

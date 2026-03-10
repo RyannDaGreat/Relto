@@ -1,0 +1,681 @@
+# Relto — Myst-Inspired 3D Linking Book Hub
+
+## What Is This?
+
+Relto is a personal web hub that presents Ryan Burgert's projects as leather-bound "linking books" on a hyper-realistic 3D wooden bookshelf, inspired by Myst Online: Uru Live. Each book links to a different project website. The interaction mimics Myst's linking books: hover a book to slide it out, click to pull it to center and open it, see D'ni-styled parchment pages with a project preview ("linking panel"), click the panel to navigate with a linking sound effect and visual transition.
+
+The name "Relto" comes from the player's personal hub Age in Uru — a small floating island with a bookshelf that links to all other Ages.
+
+## Glossary
+
+- **Relto**: The project name. In Uru, it's the player's personal Age (world) that acts as a hub. Here, it's a web-based hub linking to all projects.
+- **Linking book**: In Myst lore, a physical book containing a portal ("linking panel") to another world. Here, each 3D book links to a web project.
+- **Linking panel**: The right page of an open linking book showing a preview of the destination. In-game it's an animated window; here it's a screenshot of the project website. Clicking it navigates there.
+- **D'ni**: The fictional civilization from Myst. Their angular/curved writing system is used as decorative text on book pages.
+- **Age**: In Myst terminology, a world/dimension accessible through a linking book. Each project is an "Age."
+- **PBR**: Physically-Based Rendering — material system using albedo, normal, roughness, and AO maps for realistic surfaces.
+- **Spine**: The bound left edge of a book visible when shelved. Must be slightly rounded (not flat) and show the book's title.
+- **Page block**: The stack of pages visible from the top/bottom/right edges when a book is closed. Must show individual page lines.
+- **Dump**: A self-contained, portable project directory in ~/CleanCode/Dumps/. This project IS a dump.
+- **Sub-dump**: A git-tracked subdirectory that may later be extracted as its own dump (e.g., ultra-fast-image-gen).
+- **Bulldog Critic mode**: Infinite refinement mode — keep iterating on visual quality, never settle, use VLM to critique and improve.
+
+## Project Intent / Problem Statement
+
+Ryan maintains ~16 web projects scattered across GitHub Pages and other hosts. His current 404 page lists them as plain links. Relto replaces this with an immersive, skeuomorphic 3D experience that makes discovering and navigating between projects feel like exploring a Myst bookshelf.
+
+The bar is HIGH. This must look hyper-realistic — real leather textures with worn edges, real paper with fiber detail, real wood with grain and AO, proper lighting and shadows. Books are NOT cubes. They have beveled edges, rounded spines, visible page edges, covers that are larger than the page block, and spines that deform when opening.
+
+## Technology Stack
+
+| Concern | Technology | Source |
+|---|---|---|
+| 3D Engine | Three.js (latest) | CDN via importmap |
+| Animation | GSAP 3 | CDN |
+| Post-processing | Three.js EffectComposer + UnrealBloomPass + BokehPass (DoF) | Three.js addons |
+| Audio | Web Audio API | Native |
+| Module loading | ES Modules + `<script type="importmap">` | Native |
+| Reference imagery | ultra-fast-image-gen (sub-dump) | Local |
+| Screenshot capture | Puppeteer | npm (dev tool) |
+| Visual QA | Puppeteer screenshots + VLM critique | Dev workflow |
+
+No build step. No npm for production. No React. Vanilla JS + CDN libs. Static site deployable to GitHub Pages.
+
+## Architecture / File Structure
+
+```
+Relto/
+├── claude_instructions.md       # This manifest
+├── concerns.md                  # Historical bug/progress log
+├── .claude_todo.md              # TODO sync file
+├── .gitignore
+├── index.html                   # Entry point: importmap, CSS vars, canvas
+├── books.json                   # Book definitions (title, URL, color, etc.)
+├── js/
+│   ├── main.js                  # Init scene, load data, start render loop
+│   ├── constants.js             # ALL named constants (no magic numbers anywhere)
+│   ├── scene.js                 # Three.js scene, camera, lights, renderer, post-processing
+│   ├── bookshelf.js             # Wooden bookshelf geometry (shelves, sides, trim)
+│   ├── book.js                  # Single book geometry factory (REAL geometry, not cubes)
+│   ├── books-manager.js         # Creates/manages all 16 books from books.json
+│   ├── textures.js              # Texture loading, Canvas2D hue-shifting, procedural aging
+│   ├── interaction.js           # Raycaster, hover/click, state machine
+│   ├── animation.js             # GSAP timelines: slide, pull, open, close, link
+│   ├── linking-panel.js         # Open book interior: parchment, D'ni glyphs, preview
+│   ├── dni-glyphs.js            # Procedural D'ni-inspired symbol generator
+│   ├── audio.js                 # Web Audio API sound manager
+│   └── effects.js               # Linking transition: bloom, ripple, DoF, fade
+├── assets/
+│   ├── textures/                # Downloaded CC0 PBR textures (leather, wood, paper)
+│   ├── sounds/                  # Linking sound, page turn, book slide
+│   └── screenshots/             # Project website screenshots (400x300 JPG)
+├── tools/
+│   ├── capture_screenshots.js   # Puppeteer: capture project website screenshots
+│   ├── download_textures.sh     # Download CC0 textures from ambientCG
+│   └── visual_qa.js             # Puppeteer: capture scene states for VLM review
+└── ultra-fast-image-gen/        # Sub-dump: AI image gen for reference imagery/textures
+```
+
+## Book Geometry Requirements (CRITICAL — NOT CUBES — DEFORMABLE MESH)
+
+Books must have realistic geometry with deformable meshes. This is non-negotiable. A book is NOT a box. It has compound curvature, varying thickness, and deforms dynamically when opened.
+
+### Why Deformable Mesh?
+
+Static rectangles/boxes cannot represent a book because:
+- The spine is a curved surface that changes curvature when the book opens
+- Opening creates a V-shaped gap under the spine as the two halves separate
+- Pages fan and curve, not hinge rigidly
+- The spine leather/cloth stretches to accommodate the opening angle
+- Without deformation, the book looks like a cardboard prop, not a real object
+
+### Real Bookbinding Anatomy (Reference)
+
+The leather/cloth covering is ONE continuous piece wrapping: back cover exterior → spine → front cover exterior. The key insight: there is no separate "spine piece" — the spine is just the covering material stretched over the rounded text block spine, with no rigid board underneath.
+
+**Cross-section (top-down view, closed book, outside → inside):**
+```
+Back cover leather (~1mm) | Board (~2.5mm) | Endpaper | [pages] | Endpaper | Board (~2.5mm) | Front cover leather (~1mm)
+                                                  ↑
+                                            Spine area: leather wraps over rounded page block spine
+                                            No board here — just leather over glued page edges
+```
+
+**French groove / joint**: A ~3mm wide groove between the cover board edge and the spine. This is the hinge — only flexible material here, no board. This is where the cover pivots when opening.
+
+**Raised bands**: 4-5 horizontal ridges on the spine from sewing cords underneath (~1-2mm diameter). Decorative and structural.
+
+**Headbands/tailbands**: Decorative cloth/thread at top and bottom of spine (~1-2mm wide).
+
+**Key measurements for geometry:**
+| Component | Size |
+|---|---|
+| Cover board thickness | 2.5mm |
+| Cover material thickness | 0.5-1.0mm |
+| Total cover assembly | ~4mm per side |
+| French groove width | ~3mm |
+| Raised band diameter | 1-2mm |
+| Spine curve radius | bookDepth/2 (varies) |
+| Cover overhang past pages | 3-5mm on three sides |
+
+**Opening deformation:**
+- Rounded spine flattens as covers open
+- At ~180°, spine is flat; past 180° it can invert
+- Gap opens between text block spine and case spine
+- French groove compresses/bends as board rotates
+- Covering material creases along groove line
+
+### Geometry Approach: Unified Cover Shell + Separate Internals
+
+The critical insight from bookbinding research: the leather covering is ONE continuous surface wrapping back cover → spine → front cover. The geometry must reflect this.
+
+**Approach: Single continuous BufferGeometry for the cover shell**
+
+The cover shell is built as one mesh: a U-shaped cross-section (back board + spine curve + front board) extruded along the height axis. This ensures:
+- Seamless UV mapping across spine and covers (no seams to misalign)
+- Correct normal interpolation across the spine curve
+- Single draw call for the entire cover
+- Deformation affects the entire shell naturally
+
+**Cross-section profile (in X-Z plane, looking from top):**
+```
+    Front cover (flat board)
+    ┌──────────────────────┐
+    │                      │  ← bevel on front edge
+    │                      │
+    └──┐               ┌──┘
+       │   Spine       │     ← French groove (slight valley)
+       │   (curved)    │
+    ┌──┘               └──┐
+    │                      │
+    │                      │  ← bevel on back edge
+    └──────────────────────┘
+    Back cover (flat board)
+```
+
+This profile is:
+1. A flat segment (back cover) with beveled leading edge
+2. A small groove (French groove / hinge joint) — slight valley
+3. A curved segment (spine) — half-cylinder when closed
+4. Another small groove (French groove)
+5. A flat segment (front cover) with beveled leading edge
+
+The profile is extruded along Y (height) with the cover material thickness (~3-4mm total including board).
+
+**For animation (opening):** The mesh uses morph targets:
+- `morphTarget[0]` = fully closed (U-shape with round spine)
+- `morphTarget[1]` = fully open (flat, spine inverted to V)
+- The front cover portion of the vertices swings open, the spine portion flattens/inverts, the back cover stays put
+
+**Mesh components (5 meshes per book):**
+
+1. **Cover Shell** — single continuous BufferGeometry
+   - Back cover board + French groove + spine curve + French groove + front cover board
+   - ONE piece of leather, continuous UVs
+   - Morph targets for open/close deformation
+   - Beveled edges on all cover board edges (including the fore-edge, head, tail)
+   - Spine bands as raised ridges in the geometry (or normal map bumps)
+   - Material: PBR leather with per-book albedo/normal/roughness
+
+2. **Page Block (right/stationary)** — BoxGeometry, inset from back cover
+   - Stays with back cover half of the shell
+   - Edge faces textured with page lines (normal map)
+   - The page block spine edge should loosely follow the cover shell spine curve
+   - Material: cream paper PBR
+
+3. **Page Block (left/animated)** — same as right but moves with front cover
+   - Connected to front cover portion of the deformation
+   - Thinner (fewer pages on the "read" side)
+
+4. **Interior Pages** (visible when open) — two PlaneGeometry meshes
+   - Left page: parchment + D'ni text + decorative border
+   - Right page: parchment + linking panel with screenshot
+   - Only visible in OPEN state
+
+5. **Wispy Loose Pages** (LATER — polish phase, lower priority)
+   - A few individual thin page meshes that aren't flush with the page block
+   - Slightly offset/curled, giving the impression of a book with many loose pages
+   - NOT glued-together chunks — individual pages with slight random curl
+   - Could be 3-5 thin PlaneGeometry meshes with subtle vertex displacement
+   - Animate slightly when book opens (flutter/settle effect)
+   - **This is a LATER task — after everything else works**
+
+### Edge Detail (page lines on edges)
+
+Looking at a closed book from the right (fore-edge), you see ~40-60 thin horizontal lines representing individual page sheets. This is achieved via:
+- A **normal map** on the page block's fore-edge face: horizontal ridges with slight shadowing
+- Generated procedurally in Canvas2D: alternating light/dark lines with slight random variation in spacing
+- The lines must be PARALLEL to the covers (horizontal when the book stands upright)
+- Same treatment for top and bottom edges of the page block
+
+### Cover Bevel Detail
+
+Real book covers have rounded edges from wear and from the binding process:
+- **Bevel radius**: ~1mm
+- **Bevel segments**: 3 (smooth enough without excessive geometry)
+- Implemented via `ExtrudeGeometry` with bevel parameters, or by constructing BufferGeometry with chamfered edge vertices
+- The bevel catches light differently than flat surfaces, giving the cover a realistic 3D presence
+- Bevels are more pronounced on well-worn books (higher wear level → larger bevel radius)
+
+### Opening Animation Deformation Sequence
+
+The book opens in stages, with each stage deforming different parts:
+
+**Stage 1: Pull from shelf** (0.0s - 0.3s)
+- Entire book group translates forward (Z+)
+- No deformation yet
+
+**Stage 2: Move to center + rotate** (0.3s - 1.0s)
+- Book group moves to camera center
+- Rotates to face camera straight-on
+- Still closed, no deformation
+
+**Stage 3: Cover opens** (1.0s - 2.0s)
+- Front cover rotates around spine hinge (`rotation.y` from 0 to -155°)
+- Left page block rotates with front cover
+- **Spine morph**: interpolates from closed (round) to open (V-shape)
+- The spine splits — a V-shaped gap appears below as the two halves separate
+- Spine vertices shift: the round half-cylinder flattens and splits along its center line
+- Interior pages become visible as cover opens past ~30°
+
+**Stage 4: Pages settle** (2.0s - 2.2s)
+- Subtle bounce/settle on the open pages
+- Interior page content fully visible
+- DoF blur activates on background
+
+### Spine Morph Target Construction
+
+The spine morph targets define two vertex positions for each spine vertex:
+
+**Closed state** (morphTargetInfluence = 0):
+- Vertices form a smooth half-cylinder in the X-Z plane
+- Radius = `BOOK_DEPTH / 2`
+- Arc from -π/2 to +π/2 (connecting back cover edge to front cover edge)
+
+**Open state** (morphTargetInfluence = 1):
+- Vertices form a V-shape (two flat segments meeting at the bottom)
+- The bottom of the V drops below the book's base plane by ~5mm
+- Each wing of the V connects to its respective cover at the hinge point
+- The angle of the V matches the cover opening angle
+
+The morph is driven by the same GSAP tween that rotates the front cover, keeping everything synchronized.
+
+### Spine Bands
+
+Real hardcover books have 4-5 horizontal raised ridges on the spine called "spine bands" or "raised bands." These are remnants of the cords used in traditional bookbinding.
+
+- Each band is a slight raised ridge (~1mm height, ~3mm width)
+- Evenly spaced along the spine height
+- Implemented as: geometry ridges in the spine BufferGeometry OR normal map bumps
+- Spine bands catch light and shadow, adding significant realism
+- They also serve as visual dividers for the spine text layout
+
+## Book Texture Factory (Build-Time Pipeline)
+
+The book texture pipeline is a **build-time tooling system** (not runtime). It's a factory that takes inputs and generates finalized book texture assets. During serving, we use pre-baked textures — the factory is for authoring/iterating.
+
+### Factory Inputs (per book)
+
+| Input | Type | Description |
+|---|---|---|
+| `icon` | SVG (from Iconify or custom) | The book's thematic emblem/glyph |
+| `website_url` | URL | The project URL (for screenshot capture) |
+| `leather_color` | HSL | Base color for the leather |
+| `material_type` | enum | `smooth_leather`, `tooled_leather`, `distressed_leather`, `cloth`, `mixed` |
+| `embossing_pattern` | enum/config | Geometric border type, corner ornament style |
+| `spine_text` | string | Title text for the spine |
+| `spine_font` | string | Font family for spine text |
+| `metallic_color` | enum | `gold`, `silver`, `copper` for foil text |
+| `wear_level` | float 0-1 | How aged/worn the book looks |
+| `prompt` | string (optional) | For AI image gen (ultra-fast-image-gen) to create custom decorative elements |
+
+### Factory Outputs (per book)
+
+| Output | File | Description |
+|---|---|---|
+| Cover albedo | `assets/books/{id}/cover_albedo.jpg` | Full leather cover with embossing, icon, borders |
+| Cover normal | `assets/books/{id}/cover_normal.jpg` | Normal map with leather grain + embossing depth |
+| Cover roughness | `assets/books/{id}/cover_roughness.jpg` | Roughness variation (smooth on raised, rough in grain) |
+| Spine albedo | `assets/books/{id}/spine_albedo.jpg` | Spine with text, bands, color |
+| Spine normal | `assets/books/{id}/spine_normal.jpg` | Spine normal with bands and text depth |
+| Page edge normal | `assets/books/{id}/page_edge_normal.jpg` | Horizontal page lines |
+| Interior left | `assets/books/{id}/interior_left.jpg` | D'ni text page |
+| Interior right | `assets/books/{id}/interior_right.jpg` | Linking panel with screenshot |
+| Screenshot | `assets/books/{id}/screenshot.jpg` | Website screenshot for linking panel |
+
+### Factory Pipeline Steps
+
+1. **Base texture**: Load base leather/cloth PBR set from `assets/textures/base/`
+2. **Hue shift**: Apply hue/saturation/lightness shift for the book's color via Canvas2D
+3. **Icon processing**: Fetch SVG from Iconify API → rasterize → apply treatment:
+   - **Leather imprint**: Emboss into the surface (add to normal map, darken/lighten albedo)
+   - **Ink stamp**: Dark ink with slight bleed/aging around edges
+   - **Scratched/etched**: Light scratches revealing lighter leather underneath
+   - **Gold foil**: Metallic gold/silver/copper fill with highlight/shadow
+   - Treatment selected per-book based on material type and artistic identity
+4. **Embossing pattern**: Generate geometric borders, corner ornaments, central medallion via Canvas2D vector drawing → composite onto albedo + normal map
+5. **Wear application**: Apply wear mask (procedural Perlin noise + edge-concentrated gradient):
+   - Darken corners and spine top/bottom
+   - Add scuff marks (random streaks)
+   - Fade areas where hands grip
+   - Intensity controlled by `wear_level`
+6. **Spine rendering**: Separate canvas for spine face:
+   - Base leather color
+   - Spine bands (raised ridges) → normal map bumps
+   - Title text with metallic foil effect
+   - Decorative dividers above/below title
+7. **Normal map generation**: For embossing/imprint effects:
+   - Convert height map (emboss pattern grayscale) to normal map via Sobel filter
+   - Blend with base leather normal map
+8. **Screenshot capture**: Puppeteer visits URL → 800×600 screenshot → crop/resize to texture
+9. **Interior pages**: Compose D'ni text page + linking panel page
+10. **Output**: Save all textures to `assets/books/{id}/`
+
+### Iconify Integration
+
+- **Source**: Iconify API (`https://api.iconify.design/{prefix}/{name}.svg`)
+- **Icon sets to explore**: Material Design Icons, Phosphor, Tabler, Lucide, Game Icons (game-icons.net has fantasy/RPG icons!)
+- **Per-book icon selection**: Choose icons that represent the project's theme:
+  - MotionV2V → motion/video icon
+  - Camera Stars → star/camera icon
+  - rp → code/terminal icon
+  - etc.
+- **Post-processing is MANDATORY**: Raw SVG icons slapped onto leather look terrible. They must be treated to look like they belong:
+  - Leather imprint: subtract from normal map height, slight color change in albedo
+  - Gold stamping: metallic gradient fill, shadow/highlight offset
+  - Ink stamp: dark color with irregular edges (erosion/dilation), slight smudging
+  - Aged etching: fine lines only, no fill, with leather showing through
+
+### File Structure for Factory
+
+```
+tools/
+├── book-factory/
+│   ├── factory.js              # Main pipeline: takes config, outputs textures
+│   ├── hue-shift.js            # Canvas2D hue/sat/light shifting
+│   ├── icon-fetch.js           # Fetch SVG from Iconify, rasterize
+│   ├── icon-treatment.js       # Apply emboss/stamp/etch/foil treatment to icon
+│   ├── embossing-patterns.js   # Geometric border/corner/medallion generators
+│   ├── wear-generator.js       # Procedural aging/wear effects
+│   ├── spine-renderer.js       # Spine text + bands + decoration
+│   ├── normal-map-gen.js       # Height map → normal map conversion (Sobel)
+│   ├── interior-renderer.js    # D'ni page + linking panel composition
+│   ├── screenshot.js           # Puppeteer website screenshot capture
+│   └── book-configs.js         # Per-book configuration (icon, colors, etc.)
+├── capture_screenshots.js      # Batch screenshot capture for all projects
+├── download_textures.sh        # Download CC0 base textures
+└── visual_qa.js                # Puppeteer scene capture for VLM review
+```
+
+### Runtime Texture Loading
+
+At runtime (serving), the app simply loads pre-baked textures from `assets/books/{id}/`. The factory is a dev tool — it runs during authoring to generate/iterate on book appearances. This means:
+- No Canvas2D texture generation at runtime (fast load)
+- Textures are committed to git (reproducible)
+- Easy to iterate: change factory config → re-run → see results
+- The factory can be re-run selectively per book
+
+Color distribution for 16 books:
+- Deep crimson, burgundy, navy blue, forest green, burnt orange, dark teal, chocolate brown, midnight purple, rust red, slate gray, emerald, golden brown, charcoal, sapphire, olive, oxblood
+
+## Per-Book Artistic Identity (CRITICAL — NOT JUST COLOR)
+
+Each book represents a unique world/Age. Color alone is NOT sufficient. Every book must have its own visual theme reflecting its project's nature. This includes:
+
+1. **Cover material variant**: Not all leather. Some could be:
+   - Smooth polished leather (premium feel)
+   - Rough/distressed leather (aged, adventurous)
+   - Tooled leather (embossed patterns pressed into the surface)
+   - Cloth-bound (linen or canvas texture)
+   - Mixed media (leather spine + cloth boards)
+
+2. **Decorative embossing/debossing**: Each cover gets unique patterns:
+   - Geometric borders (lines, rectangles, nested frames)
+   - Corner ornaments (floral, Celtic, D'ni-inspired)
+   - Central medallion or crest
+   - Spine bands (raised horizontal ridges on the spine — 4-5 per book)
+
+3. **Spine design**: Each spine is its own miniature artwork:
+   - Title in unique font/style (some serif, some sans, some ornate)
+   - Gold, silver, or copper foil text (different metallic for each)
+   - Decorative dividers above and below title
+   - Some spines have small emblems or symbols
+   - Spine bands at regular intervals (raised bumps, characteristic of old binding)
+
+4. **Wear patterns**: Each book ages differently:
+   - Some pristine (newer projects)
+   - Some heavily worn (older projects like `rp`)
+   - Wear concentrated on edges, corners, spine top/bottom
+   - Faded areas where hands grip
+   - Slight warping on well-used books
+
+5. **Thematic identity per book** (each is a world):
+
+| Book | Color | Material | Embossing Theme | Spine Style | Wear Level |
+|---|---|---|---|---|---|
+| MotionV2V | Deep crimson | Smooth leather | Flowing motion lines, wave patterns | Gold serif, "MotionV2V" | Light |
+| Pixel Aligner | Burgundy | Tooled leather | Grid/pixel pattern border, alignment crosshairs | Silver sans-serif | Light |
+| BatchPatch | Navy blue | Cloth-bound | Tessellating patch shapes, quilt-like pattern | Copper serif | Medium |
+| MAGICK | Forest green | Distressed leather | Arcane circles, star symbols, mystical sigils | Gold ornate script | Heavy |
+| Camera Stars | Burnt orange | Smooth leather | Star burst pattern, lens flare emboss | Gold serif | Light |
+| Warped Noise | Dark teal | Mixed (leather spine + cloth) | Organic warped curves, noise-like swirls | Silver italic | Medium |
+| BirdsEye | Chocolate brown | Tooled leather | Topographic contour lines, aerial view pattern | Copper bold | Heavy |
+| VoiceThing | Midnight purple | Smooth leather | Sound wave forms, concentric circles | Silver thin serif | Light |
+| CommonSource | Rust red | Distressed leather | Branching tree/graph pattern, nodes & edges | Gold monospace | Heavy |
+| rp | Slate gray | Heavy distressed leather | Dense utility symbols, Swiss Army-style icons | Gold bold sans | Very heavy |
+| Figures | Emerald | Smooth leather | Geometric figure outlines, mathematical curves | Gold serif | Light |
+| Images | Golden brown | Tooled leather | Camera/frame border, picture-within-picture | Copper ornate | Medium |
+| DiskVis | Charcoal | Cloth-bound | Concentric rings (disk), radial segments | Silver monospace | Medium |
+| Lab in a Cube | Sapphire | Smooth leather | Wireframe cube, scientific notation symbols | Gold thin serif | Light |
+| Warp Dither | Olive | Mixed (leather + cloth) | Dithering dot patterns, warped grid | Copper italic | Medium |
+| IGST | Oxblood | Heavy tooled leather | Gaussian bell curves, tree branch structure | Gold serif | Medium |
+
+6. **Cover texture pipeline** (per book):
+   a. Start with base leather/cloth PBR texture
+   b. Apply hue shift + saturation/lightness for the book's color
+   c. Generate embossing pattern on a separate canvas (unique per book)
+   d. Composite embossing onto the albedo (lighten/darken for raised/lowered areas)
+   e. Generate matching normal map additions for embossing depth
+   f. Apply wear mask (darkened edges, scuffs) with book-specific intensity
+   g. Render spine text with appropriate metallic color + font
+   h. Add spine bands as raised horizontal ridges (normal map + slight geometry)
+
+7. **Inner page identity**: When opened, each book's D'ni page also reflects its theme:
+   - Different D'ni glyph density (some sparse and elegant, some dense and technical)
+   - Decorative border style matches the cover's embossing theme
+   - Ink color varies (dark brown, black, dark blue, sepia)
+   - Some pages have small illustrations or diagrams (hand-drawn style)
+
+### Artistic Standards (NON-NEGOTIABLE)
+
+- **No two books should be mistakable for each other** from any angle (spine, front, back)
+- **The spine view is THE most important** since that's what users see first on the shelf
+- **Every decorative element must be intentional** — no random noise masquerading as design
+- **Metallic text must catch the light** differently from the leather surface (different roughness/metalness)
+- **Wear must look natural** — concentrated at corners, spine top/bottom, and where hands grip
+- **The overall shelf composition must be harmonious** — colors should be arranged for visual balance (not all warm colors together, not all dark together)
+- **Reference Myst/Uru constantly** — these should feel like they belong on Relto's bookshelf
+
+## Interaction Flow & Animation (DETAILED)
+
+### State Machine
+```
+IDLE → (hover book) → HOVERING
+HOVERING → (click book) → EXTRACTING
+HOVERING → (unhover) → IDLE
+EXTRACTING → (extraction done) → CENTERING
+CENTERING → (centering done) → OPENING
+OPENING → (open done) → OPEN
+OPEN → (click linking panel) → LINKING
+OPEN → (click outside / press Escape) → CLOSING
+CLOSING → (close done) → RETURNING
+RETURNING → (return done) → INSERTING
+INSERTING → (insert done) → IDLE
+LINKING → (effect done) → [navigate to URL]
+```
+
+### Animation Stages (Forward: Open)
+
+**Stage 1: EXTRACTING — Pull perpendicular from shelf** (0.3s)
+- Book translates PERPENDICULAR to the shelf face (straight Z+)
+- CRITICAL: Must NOT intersect neighboring books during extraction
+- Move far enough forward to clear adjacent books (~book depth + gap)
+- No rotation, no deformation — pure translation
+- Motion: ease-out (fast start, gentle stop)
+
+**Stage 2: CENTERING — Move to camera-centered position** (0.6s)
+- Book translates from extraction point to a display position near camera center
+- Position: roughly centered in camera view but NOT smack against camera
+  - Should be far enough to see 3D perspective of the book
+  - Approximately 0.8m in front of camera, centered horizontally and vertically
+- Book rotates to face camera (align front cover toward viewer)
+- Motion: power3.inOut (smooth acceleration/deceleration)
+
+**Stage 3: OPENING — Cover opens, spine deforms** (0.8s)
+- Front cover rotates around spine hinge (rotation.y from 0 to -155°)
+- Left page block rotates with front cover
+- Spine morph: interpolates from closed (round) to open (V-shape)
+- Interior pages become visible as cover opens past ~30°
+- DoF blur activates on background (BokehPass aperture opens)
+- Motion: power2.out (gentle deceleration)
+
+**Stage 4: SETTLE** (0.2s)
+- Subtle bounce/overshoot on pages
+- Interior content fully visible
+- Any ambient particle effects respond
+
+### Animation Stages (Reverse: Close)
+
+The reverse animation plays back the stages in reverse order:
+1. CLOSING: Cover closes, spine un-deforms (0.6s)
+2. RETURNING: Book moves back toward shelf extraction point (0.5s)
+3. INSERTING: Book slides back into its slot perpendicular to shelf (0.3s)
+
+The reverse must be smooth and continuous — no snapping or teleporting.
+
+### Collision Avoidance
+
+During EXTRACTING, the book must clear its neighbors:
+- Calculate the extraction distance needed to clear the tallest adjacent book
+- Extraction Z = shelf front face + BOOK_DEPTH_MAX + small margin (~0.02m)
+- During INSERTING (reverse), same path in reverse
+
+### Parallax Mouse Effect (OPTIONAL MODULE: `js/parallax.js`)
+
+When the book is in OPEN state, subtle mouse movement causes the camera or book
+to shift slightly, giving a 3D depth feel. This is purely aesthetic.
+
+- Track mouse position relative to screen center
+- Apply small rotation offset to the book group (±3° max on each axis)
+- Or alternatively: shift camera position slightly (parallax dolly)
+- This MUST be a separate, optional module that can be enabled/disabled
+- If disabled, the scene still works perfectly
+
+### Module Architecture (CRITICAL — EVERYTHING MODULAR)
+
+Each concern is its own ES module. No module should be required for another to function
+at a basic level. Think of it as a Vulkan-style pipeline — each module is a pluggable stage.
+
+```
+js/
+├── main.js                  # Orchestrator: wires modules together
+├── constants.js             # Pure data, no deps
+├── scene.js                 # Three.js scene/camera/lights/renderer/post-processing
+├── geometry/                # Book geometry sub-library
+│   ├── cover.js             # Book cover geometry (beveled ExtrudeGeometry)
+│   ├── spine.js             # Spine geometry with morph targets
+│   ├── page-block.js        # Page block geometry + page-edge normal map
+│   └── book-assembly.js     # Assembles all parts into a book Group
+├── bookshelf.js             # Wooden bookshelf geometry
+├── textures.js              # Texture loading + runtime texture utilities
+├── books-manager.js         # Creates all books from config, places on shelf
+├── interaction.js           # Raycaster + state machine (the state machine ONLY)
+├── animation.js             # GSAP timelines for each transition
+├── parallax.js              # Optional: mouse parallax effect
+├── linking-panel.js         # Open book interior content
+├── dni-glyphs.js            # D'ni symbol generator
+├── audio.js                 # Sound effects
+└── effects.js               # Linking transition visual effects
+```
+
+Separation principle: `interaction.js` owns the STATE MACHINE only. It delegates
+to `animation.js` for motion, `audio.js` for sound, `effects.js` for visuals.
+Each module exposes a clean API and does not reach into other modules' internals.
+
+### Puppeteer Testing at Each Stage
+
+After each major implementation milestone, capture Puppeteer screenshots and
+visually verify with VLM:
+- After bookshelf: "Does this look like a realistic wooden bookshelf?"
+- After books on shelf: "Do the books look like real leather-bound books with unique identities?"
+- After hover: "Does the book extraction look natural?"
+- After open: "Does the open book look realistic? Does the spine deform correctly?"
+- After linking panel: "Does the interior look like aged parchment?"
+
+## Projects (from 404 page)
+
+| # | Title | URL |
+|---|---|---|
+| 1 | MotionV2V | https://ryanndagreat.github.io/MotionV2V/ |
+| 2 | Pixel Aligner | https://ryanndagreat.github.io/Pixel-Aligner/ |
+| 3 | BatchPatch | https://ryanndagreat.github.io/BatchPatch/patch_editor.html |
+| 4 | MAGICK | https://ryanndagreat.github.io/MAGICK/ |
+| 5 | Camera Stars | https://ryanndagreat.github.io/camera_stars/index.html |
+| 6 | Mesh Warped Noise | https://ryanndagreat.github.io/webeval-reactor/src/webgl.html |
+| 7 | BirdsEye | https://github.com/RyannDaGreat/BirdsEye |
+| 8 | VoiceThing | https://github.com/RyannDaGreat/voicething |
+| 9 | CommonSource | https://github.com/RyannDaGreat/CommonSource |
+| 10 | rp | https://github.com/RyannDaGreat/rp |
+| 11 | Figures | https://github.com/RyannDaGreat/Figures |
+| 12 | Images | https://github.com/RyannDaGreat/Images |
+| 13 | DiskVis | https://ryanndagreat.github.io/DiskVis |
+| 14 | Lab in a Cube | https://oneoverzero.pythonanywhere.com |
+| 15 | Warp Dither Game | https://ryanndagreat.github.io/infinite_resolution_integral_noise_warping_code/web_demo_v3/ |
+| 16 | Infinite Gaussian Segment Tree | https://ryanndagreat.github.io/InfiniteGaussianSegmentTree/ |
+
+## UV Mapping & Texture Direction Rules (CRITICAL FOR REALISM)
+
+### Wood Grain Direction
+Wood grain runs along the LONG axis of each board. Get this wrong and the shelf looks fake.
+
+| Shelf Component | Grain Direction | UV U axis | UV V axis |
+|---|---|---|---|
+| Horizontal boards (shelves) | Horizontal (along width) | U = along width (X) | V = along depth (Z) |
+| Side panels | Vertical (along height) | U = along depth (Z) | V = along height (Y) |
+| Back panel | Horizontal (along width) | U = along width (X) | V = along height (Y) |
+| Crown molding | Horizontal (along length) | U = along length | V = across profile |
+
+### Leather UV Mapping
+Leather textures are relatively isotropic (no strong grain direction) but must be:
+- **Seamless across the spine curve** — the spine UV maps continuously from back cover edge to front cover edge
+- **Front/back covers**: UV fills the face, orientation doesn't matter much for leather
+- **Spine**: UV U wraps around the curve, UV V goes along height. The spine text is a separate decal/overlay.
+
+### Page Block UV Mapping
+- **Fore-edge (right side of closed book)**: UV maps with Y = page height, X = across pages. Page lines run horizontally (parallel to covers).
+- **Top/bottom edges**: Same page-line pattern, UV rotated 90°.
+- **Front face of page block** (visible surface of exposed pages): plain cream paper UV.
+
+### Book Cover UV Mapping
+- **Exterior face**: Full cover texture (embossing, icon, borders). UV fills the face 1:1.
+- **Interior face**: Plain leather or liner texture.
+- **Edge faces (bevel)**: UV wraps continuously from exterior, through bevel, to interior.
+
+### Bevel Everything (NON-NEGOTIABLE)
+
+Bevels are one of the most important visual improvements in 3D. Even a tiny bevel on edges:
+- Catches specular highlights along edges, making geometry look real
+- Breaks up the hard silhouette that screams "CG"
+- Creates subtle edge brightening that the eye expects from physical objects
+- Applies to EVERYTHING: book covers, shelf boards, side panels, page blocks
+
+Strategy: use a general-purpose bevel utility that can add chamfered edges to any mesh,
+or ensure all geometry uses ExtrudeGeometry with bevel parameters enabled.
+The shelf boards currently use plain BoxGeometry — these NEED bevels too.
+
+### Ambient Occlusion
+AO is critical for grounding objects in the scene:
+- **Contact shadows**: Where books touch the shelf, where the shelf meets the wall, where book covers meet the spine
+- **Self-occlusion**: Inside the spine curve, between tightly packed books, underneath shelves
+- **Implementation**: Combination of:
+  1. Baked AO in textures (for static surfaces like shelf)
+  2. SSAO post-processing pass (screen-space AO for dynamic scenes)
+  3. Shadow mapping (already configured — key light casts soft shadows)
+
+### Texture Repeat & Scale
+All textures must be scaled to physical dimensions:
+- Wood: 1 texture repeat = ~30cm of real wood (adjust based on wood texture source)
+- Leather: 1 texture repeat = ~15cm of real leather
+- Paper: 1 texture repeat = ~20cm of real paper
+- Use `texture.repeat.set(w/scale, h/scale)` where w/h are the geometry dimensions and scale is the real-world size of one texture tile
+
+## Coding Conventions
+
+- **CQS labels**: Every function docstring starts with "Pure function, general." / "Command, specific." / etc.
+- **No magic numbers**: All values in `js/constants.js` or CSS `:root` vars.
+- **CSS**: All sizing/spacing/color from `var(--...)` custom properties.
+- **Error handling**: NO silent fallbacks. Errors propagate loudly. No try/catch to paper over ignorance.
+- **Docstrings**: JSDoc with `@param`, `@returns`, `@example`. All pure functions have examples.
+- **Function ordering**: General functions at top of file, specific at bottom.
+- **Tensor/shape docs**: Any function transforming arrays/textures documents input/output shapes.
+- **No build step**: Vanilla JS + CDN. ES Modules with importmap.
+
+## Verification Strategy
+
+1. **Puppeteer VLM checks**: After each major phase, capture screenshots and critique with VLM
+2. **Visual targets**: Book leather should look worn and real, paper should have fiber texture, wood should have grain
+3. **Animation smoothness**: 60fps target, no jank during book open/close
+4. **Responsiveness**: Works on desktop browsers (mobile is stretch goal)
+5. **Accessibility**: Keyboard navigation (tab through books, Enter to open) is a stretch goal
+
+## Success Criteria
+
+- [ ] 16 unique, visually distinct leather-bound books on a wooden bookshelf
+- [ ] Books have realistic geometry (beveled edges, rounded spine, visible page edges)
+- [ ] Hover slides book out with subtle glow
+- [ ] Click opens book with satisfying multi-phase animation (pull, center, open)
+- [ ] Open book shows aged parchment with D'ni text (left) and project screenshot (right)
+- [ ] Clicking linking panel triggers sound + visual effect + navigation
+- [ ] Lighting, shadows, and AO make the scene feel real
+- [ ] DoF blur on background when book is open
+- [ ] Passes VLM critique for visual quality
