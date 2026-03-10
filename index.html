@@ -67,6 +67,49 @@
         #link-fade.active {
             opacity: 1;
         }
+
+        /* Debug toolbar — temporary, will be removed for production */
+        #debug-toolbar {
+            --toolbar-bg: rgba(0, 0, 0, 0.75);
+            --toolbar-color: #ccc;
+            --toolbar-accent: #8b7355;
+            --toolbar-font: 'Menlo', 'Consolas', monospace;
+            --toolbar-padding: 8px 16px;
+            --toolbar-gap: 16px;
+            --toolbar-font-size: 12px;
+
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: calc(var(--overlay-z) - 1);
+            display: flex;
+            align-items: center;
+            gap: var(--toolbar-gap);
+            padding: var(--toolbar-padding);
+            background: var(--toolbar-bg);
+            font-family: var(--toolbar-font);
+            font-size: var(--toolbar-font-size);
+            color: var(--toolbar-color);
+            backdrop-filter: blur(4px);
+        }
+
+        #debug-toolbar label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+        }
+
+        #debug-toolbar input[type="range"] {
+            width: 160px;
+            accent-color: var(--toolbar-accent);
+        }
+
+        #debug-toolbar .value {
+            min-width: 40px;
+            color: var(--toolbar-accent);
+        }
     </style>
     <script type="importmap">
     {
@@ -79,6 +122,15 @@
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
 </head>
 <body>
+    <div id="debug-toolbar">
+        <label>
+            Open angle:
+            <input type="range" id="angle-slider" min="0" max="3.1416" step="0.01" value="3.1416">
+            <span class="value" id="angle-value">180°</span>
+        </label>
+        <span style="color: #555">|</span>
+        <span>Right-drag: orbit</span>
+    </div>
     <canvas id="canvas"></canvas>
     <div id="loading">Linking...</div>
     <div id="link-fade"></div>

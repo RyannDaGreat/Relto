@@ -30,9 +30,9 @@ const CENTER_POSITION = new THREE.Vector3(0, 0.75, 1.4);
 /** Duration for the centering move (seconds) */
 const CENTER_DURATION = 0.6;
 
-/** Maximum open angle (radians). ~120° balances showing both pages: wide enough
- * for the right page linking panel, not so wide the cover hides the left page. */
-const MAX_OPEN_ANGLE = Math.PI * 0.67;
+/** Maximum open angle (radians). π = 180° = fully flat open.
+ * Can be overridden at runtime via window.__relto.setMaxOpenAngle(). */
+let MAX_OPEN_ANGLE = Math.PI;
 
 
 /**
@@ -188,4 +188,33 @@ export function animateDeselect(group, onComplete) {
     });
 
     return tl;
+}
+
+
+/**
+ * Command, specific.
+ * Sets the max open angle. If a book is currently open, updates it immediately.
+ *
+ * Mutates: MAX_OPEN_ANGLE module variable, optionally the open book's geometry.
+ *
+ * @param {number} angle - New max open angle in radians (0 to PI)
+ * @param {THREE.Group|null} [openBookGroup=null] - Currently open book group
+ */
+export function setMaxOpenAngle(angle, openBookGroup = null) {
+    MAX_OPEN_ANGLE = angle;
+    if (openBookGroup && openBookGroup.userData._openProxy) {
+        openBookGroup.userData._openProxy.openAngle = angle;
+        setBookOpenAngle(openBookGroup, angle);
+    }
+}
+
+
+/**
+ * Query, specific.
+ * Returns the current max open angle.
+ *
+ * @returns {number}
+ */
+export function getMaxOpenAngle() {
+    return MAX_OPEN_ANGLE;
 }

@@ -7,4 +7,5 @@ scratchpad*.py
 scratchpad*.js
 __pycache__/
 package-lock.json
-node_modules/
+test_*.png
+page_fan_*.png
