@@ -131,6 +131,7 @@ export function assembleBook(config, coverMaterial = null, pageMaterial = null) 
     const leftPageBlock = new THREE.Mesh(pageBlockGeom, pMat);
     leftPageBlock.name = 'leftPageBlock';
     leftPageBlock.position.z = pageThickness / 4;
+    leftPageBlock.userData = { restZ: pageThickness / 4 };
     leftPageBlock.castShadow = true;
 
     /* --- Interior pages (visible when open) --- */

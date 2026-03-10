@@ -11,6 +11,7 @@ import { createBookshelf } from './bookshelf.js';
 import { createAllBooks } from './books-manager.js';
 import { loadBaseTextures, createWoodMaterial } from './textures.js';
 import { InteractionManager } from './interaction.js';
+import { animateHoverIn, animateHoverOut, animateSelect, animateDeselect } from './animation.js';
 
 /**
  * Command, specific.
@@ -42,23 +43,23 @@ async function init() {
     const booksMap = createAllBooks(scene, booksData, baseTextures.leather);
     console.log(`Created ${booksMap.size} book meshes`);
 
-    /* Set up interaction */
+    /* Set up interaction with GSAP animations */
     const interaction = new InteractionManager(camera, canvas, booksMap, {
         onHover(bookId) {
-            console.log(`Hover: ${bookId}`);
+            const { group } = booksMap.get(bookId);
+            animateHoverIn(group);
         },
         onUnhover(bookId) {
-            console.log(`Unhover: ${bookId}`);
+            const { group } = booksMap.get(bookId);
+            animateHoverOut(group);
         },
         onSelect(bookId, onOpenComplete) {
-            console.log(`Select: ${bookId}`);
-            /* TODO: trigger GSAP animation, call onOpenComplete when done */
-            setTimeout(onOpenComplete, 1500);
+            const { group } = booksMap.get(bookId);
+            animateSelect(group, onOpenComplete);
         },
         onDeselect(bookId, onCloseComplete) {
-            console.log(`Deselect: ${bookId}`);
-            /* TODO: trigger GSAP close animation */
-            setTimeout(onCloseComplete, 1000);
+            const { group } = booksMap.get(bookId);
+            animateDeselect(group, onCloseComplete);
         },
         onLink(bookId, url) {
             console.log(`Link: ${bookId} → ${url}`);
