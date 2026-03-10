@@ -61,11 +61,13 @@ Relto/
 │   ├── interaction.js           # Raycaster + state machine (hover/click/extract/center/open/close/return)
 │   ├── animation.js             # GSAP animation pipeline (all book transition stages)
 │   ├── geometry/
-│   │   ├── cover-shell.js       # Unified cover shell BufferGeometry with morph targets
-│   │   ├── cover.js             # Book cover geometry (beveled ExtrudeGeometry)
-│   │   ├── page-block.js        # Page block geometry + page-edge normal map
-│   │   ├── spine.js             # Spine geometry with morph targets
-│   │   └── book-assembly.js     # Assembles all parts into a book Group
+│   │   ├── book-geometry.js     # [ACTIVE] Book assembly + Hermite spine + setBookOpenAngle
+│   │   ├── page-fan.js          # [ACTIVE] Offset curve page fan (create + update per frame)
+│   │   ├── cover-shell.js       # [UNUSED] Alternative cover shell with morph targets
+│   │   ├── cover.js             # [UNUSED] Book cover geometry (beveled ExtrudeGeometry)
+│   │   ├── page-block.js        # [UNUSED] Rigid page block geometry
+│   │   ├── spine.js             # [UNUSED] Alternative spine with morph targets
+│   │   └── book-assembly.js     # [UNUSED] Alternative assembly approach
 │   ├── linking-panel.js         # [NOT YET CREATED] Open book interior: parchment, D'ni glyphs, preview
 │   ├── dni-glyphs.js            # [NOT YET CREATED] Procedural D'ni-inspired symbol generator
 │   ├── audio.js                 # [NOT YET CREATED] Web Audio API sound manager
@@ -77,6 +79,8 @@ Relto/
 │   │   └── paper/               # ambientCG Paper006 1K PBR (Color, NormalGL, Roughness)
 │   └── reference/               # Reference images (Relto bookshelf, linking books)
 ├── tools/
+│   ├── page_fan_test.js         # Puppeteer: page fan interaction test (programmatic open/close)
+│   ├── close_up_test.js         # Puppeteer: close-up screenshots of open book
 │   ├── interaction_test.js      # Puppeteer: automated interaction flow testing
 │   └── visual_test.js           # Puppeteer: scene capture for visual QA
 └── ultra-fast-image-gen/        # Sub-dump: AI image gen for reference imagery/textures
@@ -84,23 +88,21 @@ Relto/
 
 ## Current Status
 
-**Tasks completed**: #1 (scaffold), #2 (bookshelf geometry), #3 (book geometry), #4 (CC0 PBR textures downloaded), #5 (texture variant pipeline), #6 (books-manager), #7 (interaction system).
-
-**Task in progress**: #8 (GSAP animations) — full animation pipeline is functional but being tuned.
+**Tasks completed**: #1 (scaffold), #2 (bookshelf geometry), #3 (book geometry), #4 (CC0 PBR textures downloaded), #5 (texture variant pipeline), #6 (books-manager), #7 (interaction system), #8 (GSAP animations), #9 (interior pages), #17 (interior textures), page fan geometry.
 
 **What is working now:**
 - PBR textures are wired in and rendering: wood bookshelf with grain, leather books with hue-shifted per-book colors
-- Full animation pipeline: hover slide → extract perpendicular → center → open with morph target → close → return → insert
+- Full animation pipeline: hover slide → extract perpendicular → center → open → close → return → insert
 - Interaction state machine with raycaster: hover detection, click-to-extract, escape/click-outside to close
 - 16 books placed on shelf from books.json with unique hue-shifted leather materials
-- Cover shell with morph targets for open/close deformation
+- **Page fan geometry**: offset curve model with individually curved page strips (replaces rigid page blocks)
+- Interior page textures visible on innermost page when open (linking panel + D'ni text)
+- Spine: Hermite cubic spline, rebuilt each frame during animation
 
 **Known Issues (active):**
 - Wood texture tiles too many times (5x across shelf width) — need larger scale or 4K textures
 - Book leather is too dark and monotonous — needs brightness adjustment, patterns, embossing
-- Texture stretching on cover shell UV mapping needs review
-- Interior pages not visible when book opens (position/visibility issue)
-- Book center position being tuned (currently z=0.8)
+- Left interior page (D'ni text) hidden behind swung cover — only right page visible
 
 ## Book Geometry Requirements (CRITICAL — NOT CUBES — DEFORMABLE MESH)
 
@@ -195,35 +197,41 @@ The profile is extruded along Y (height) with the cover material thickness (~3-4
 
 **Mesh components (5 meshes per book):**
 
-1. **Cover Shell** — single continuous BufferGeometry
-   - Back cover board + French groove + spine curve + French groove + front cover board
-   - ONE piece of leather, continuous UVs
-   - Morph targets for open/close deformation
-   - Beveled edges on all cover board edges (including the fore-edge, head, tail)
-   - Spine bands as raised ridges in the geometry (or normal map bumps)
-   - Material: PBR leather with per-book albedo/normal/roughness
+```
+bookGroup
+  ├── spine (Mesh — Hermite spline strip, rebuilt each frame)
+  ├── backHalf (Group — fixed, no rotation)
+  │   ├── backCover (Mesh — flat board BoxGeometry)
+  │   └── rightFan (Mesh — page fan, materials: [interiorRightMat, paperMat])
+  └── frontHalf (Group — ROTATES around Y at spine edge)
+      ├── frontCover (Mesh — flat board BoxGeometry)
+      └── leftFan (Mesh — page fan, materials: [interiorLeftMat, paperMat])
+```
 
-2. **Page Block (right/stationary)** — BoxGeometry, inset from back cover
-   - Stays with back cover half of the shell
-   - Edge faces textured with page lines (normal map)
-   - The page block spine edge should loosely follow the cover shell spine curve
-   - Material: cream paper PBR
+1. **Spine** — Hermite cubic spline strip (the ONLY deforming mesh)
+   - Rebuilt each frame with current openAngle
+   - When closed: semicircle bulging toward -X. When open: flattens.
+   - Material: PBR leather (shared with covers)
 
-3. **Page Block (left/animated)** — same as right but moves with front cover
-   - Connected to front cover portion of the deformation
-   - Thinner (fewer pages on the "read" side)
+2. **Back Cover / Front Cover** — flat BoxGeometry boards
+   - Back cover fixed in backHalf. Front cover in frontHalf (rotates with it).
+   - Material: PBR leather
 
-4. **Interior Pages** (visible when open) — two PlaneGeometry meshes
-   - Left page: parchment + D'ni text + decorative border
-   - Right page: parchment + linking panel with screenshot
-   - Only visible in OPEN state
+3. **Right Fan / Left Fan** — page fan BufferGeometry (offset curve model)
+   - Each fan: 20 page strips × 10 width segments × 2 faces × 2 height rows = 880 vertices
+   - Pages start at x=0 (spine edge) — no gap between spine and pages
+   - 2 material groups per fan:
+     - Group 0: page 0 outward face (interior texture — linking panel or D'ni text)
+     - Group 1: everything else (cream paper)
+   - Offset curve model: innermost page (page 0) has max curvature, each subsequent page
+     is an offset curve at increasing distance, naturally less curved
+   - Right fan: curveSign=+1 (curves toward +Z). Left fan: curveSign=-1 (curves toward -Z local)
+   - Vertex positions updated in-place each frame (no geometry recreation)
+   - When closed: all pages flat and stacked (solid block). When open: wing-shaped fan.
 
-5. **Wispy Loose Pages** (LATER — polish phase, lower priority)
+4. **Wispy Loose Pages** (LATER — polish phase, lower priority)
    - A few individual thin page meshes that aren't flush with the page block
    - Slightly offset/curled, giving the impression of a book with many loose pages
-   - NOT glued-together chunks — individual pages with slight random curl
-   - Could be 3-5 thin PlaneGeometry meshes with subtle vertex displacement
-   - Animate slightly when book opens (flutter/settle effect)
    - **This is a LATER task — after everything else works**
 
 ### Edge Detail (page lines on edges)
