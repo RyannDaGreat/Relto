@@ -24,6 +24,7 @@
 import * as THREE from 'three';
 import { buildBook } from './geometry/book-geometry.js';
 import { createBookLeatherMaterial } from './textures.js';
+import { createInteriorPageMaterials } from './interior-pages.js';
 import {
     SHELF_WIDTH, SHELF_HEIGHT, SHELF_DEPTH,
     SHELF_BOARD_THICKNESS, SHELF_SIDE_THICKNESS,
@@ -90,6 +91,9 @@ export function createAllBooks(scene, booksData, leatherTextures = null) {
         return seed / 0x7fffffff;
     }
 
+    /* Create shared interior page materials (same for all books for now) */
+    const { leftMat: interiorLeftMat, rightMat: interiorRightMat } = createInteriorPageMaterials();
+
     for (const [shelfRow, rowBooks] of rows) {
         /* Sort by position within the row */
         rowBooks.sort((a, b) => a.position - b.position);
@@ -107,6 +111,10 @@ export function createAllBooks(scene, booksData, leatherTextures = null) {
                     roughness: LEATHER_ROUGHNESS,
                     metalness: LEATHER_METALNESS,
                 });
+
+            /* Attach interior page materials to config for buildBook */
+            bookData._leftPageMat = interiorLeftMat;
+            bookData._rightPageMat = interiorRightMat;
 
             const bookResult = buildBook(bookData, coverMat);
             assembled.push({ bookData, bookResult });

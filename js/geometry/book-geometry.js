@@ -407,14 +407,19 @@ export function buildBook(config, coverMaterial = null) {
     rightPages.castShadow = true;
     backHalf.add(rightPages);
 
-    /* Interior right page (visible when open) */
+    /* Interior pages (visible when open).
+     * Both are in backHalf so they always face the camera (+Z).
+     * Right page: at positive X (over the right page block) — linking panel.
+     * Left page: at negative X (revealed when frontHalf swings away) — D'ni text. */
     const intW = BOOK_WIDTH * 0.88;
     const intH = bookHeight * 0.88;
-    const interiorMat = new THREE.MeshStandardMaterial({
-        color: 0xf5efe6, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide,
+    const fallbackMat = new THREE.MeshStandardMaterial({
+        color: 0xf5efe6, roughness: 0.9, metalness: 0.0, side: THREE.DoubleSide,
     });
+
     const interiorRight = new THREE.Mesh(
-        new THREE.PlaneGeometry(intW, intH), interiorMat,
+        new THREE.PlaneGeometry(intW, intH),
+        config._rightPageMat || fallbackMat,
     );
     interiorRight.name = 'interiorRight';
     interiorRight.visible = false;
@@ -451,17 +456,16 @@ export function buildBook(config, coverMaterial = null) {
     leftPages.castShadow = true;
     frontHalf.add(leftPages);
 
-    /* Interior left page (visible when open).
-     * NOT parented to frontHalf — both interior pages face the viewer,
-     * they don't rotate with the cover. In a real book, opening the cover
-     * reveals the top page of the left stack, which still faces you. */
+    /* Interior left page: positioned at NEGATIVE X (left of spine).
+     * When the frontHalf swings open, this area is revealed to the viewer.
+     * Stays in backHalf so it always faces the camera. */
     const interiorLeft = new THREE.Mesh(
-        new THREE.PlaneGeometry(intW, intH), interiorMat,
+        new THREE.PlaneGeometry(intW, intH),
+        config._leftPageMat || fallbackMat,
     );
     interiorLeft.name = 'interiorLeft';
     interiorLeft.visible = false;
-    /* Position just above the right interior page, slightly toward +Z */
-    interiorLeft.position.set(BOOK_PAGE_INSET + intW / 2, 0, 0.003);
+    interiorLeft.position.set(-(BOOK_PAGE_INSET + intW / 2), 0, 0.003);
     backHalf.add(interiorLeft);
 
     /* --- Assemble --- */
