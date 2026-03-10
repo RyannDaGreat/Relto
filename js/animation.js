@@ -30,9 +30,9 @@ const CENTER_POSITION = new THREE.Vector3(0, 0.75, 1.4);
 /** Duration for the centering move (seconds) */
 const CENTER_DURATION = 0.6;
 
-/** Maximum open angle (radians). ~135° = wide open like a linking book in Uru.
- * Cover swings past vertical, exposing full page spread. */
-const MAX_OPEN_ANGLE = Math.PI * 0.75;
+/** Maximum open angle (radians). ~120° balances showing both pages: wide enough
+ * for the right page linking panel, not so wide the cover hides the left page. */
+const MAX_OPEN_ANGLE = Math.PI * 0.67;
 
 
 /**
@@ -104,11 +104,11 @@ export function animateSelect(group, onComplete) {
     }, '<');
 
     /* Stage 2: Center — move to display position.
-     * Small Y rotation so pages face nearly straight at camera, with just
-     * enough angle to show depth (spine edge, cover thickness).
-     * PI/16 ≈ 11° gives subtle 3/4-view without hiding page content.
+     * Slight negative Y rotation (-PI/14 ≈ -13°) angles the spine toward the
+     * viewer's left, revealing the LEFT interior page (D'ni text) that would
+     * otherwise be hidden behind the swung-open cover.
      * X tilt: slight downward (-11°) to show the top edge naturally. */
-    const CENTER_Y_ROT = Math.PI / 16;
+    const CENTER_Y_ROT = -Math.PI / 14;
     const CENTER_X_ROT = -Math.PI / 16;
     tl.to(group.position, {
         x: CENTER_POSITION.x,
