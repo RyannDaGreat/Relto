@@ -95,21 +95,23 @@ export const WOOD_METALNESS = 0.0;
 export const PAPER_COLOR = 0xf5efe0;
 
 // --- Book Colors (HSL: hue 0-360, saturation 0-1, lightness 0-1) ---
+// Lightness 0.30-0.45 produces visible leather colors under PBR lighting.
+// Below 0.25 everything looks black; above 0.50 looks washed out.
 export const BOOK_COLORS = [
-    { hue: 0,   saturation: 0.65, lightness: 0.22 },  // deep crimson
-    { hue: 345, saturation: 0.55, lightness: 0.18 },  // burgundy
-    { hue: 220, saturation: 0.60, lightness: 0.20 },  // navy blue
-    { hue: 145, saturation: 0.50, lightness: 0.18 },  // forest green
-    { hue: 25,  saturation: 0.70, lightness: 0.25 },  // burnt orange
-    { hue: 185, saturation: 0.45, lightness: 0.20 },  // dark teal
-    { hue: 30,  saturation: 0.50, lightness: 0.16 },  // chocolate brown
-    { hue: 270, saturation: 0.45, lightness: 0.18 },  // midnight purple
-    { hue: 10,  saturation: 0.55, lightness: 0.28 },  // rust red
-    { hue: 210, saturation: 0.15, lightness: 0.30 },  // slate gray
-    { hue: 155, saturation: 0.55, lightness: 0.25 },  // emerald
-    { hue: 40,  saturation: 0.55, lightness: 0.22 },  // golden brown
-    { hue: 0,   saturation: 0.05, lightness: 0.15 },  // charcoal
-    { hue: 230, saturation: 0.55, lightness: 0.25 },  // sapphire
-    { hue: 80,  saturation: 0.35, lightness: 0.22 },  // olive
-    { hue: 355, saturation: 0.50, lightness: 0.15 },  // oxblood
+    { hue: 0,   saturation: 0.65, lightness: 0.35 },  // deep crimson
+    { hue: 345, saturation: 0.55, lightness: 0.30 },  // burgundy
+    { hue: 220, saturation: 0.55, lightness: 0.32 },  // navy blue
+    { hue: 145, saturation: 0.50, lightness: 0.30 },  // forest green
+    { hue: 25,  saturation: 0.65, lightness: 0.38 },  // burnt orange
+    { hue: 185, saturation: 0.45, lightness: 0.32 },  // dark teal
+    { hue: 30,  saturation: 0.50, lightness: 0.30 },  // chocolate brown
+    { hue: 270, saturation: 0.45, lightness: 0.32 },  // midnight purple
+    { hue: 10,  saturation: 0.55, lightness: 0.40 },  // rust red
+    { hue: 210, saturation: 0.15, lightness: 0.42 },  // slate gray
+    { hue: 155, saturation: 0.50, lightness: 0.35 },  // emerald
+    { hue: 40,  saturation: 0.55, lightness: 0.35 },  // golden brown
+    { hue: 0,   saturation: 0.05, lightness: 0.28 },  // charcoal
+    { hue: 230, saturation: 0.50, lightness: 0.35 },  // sapphire
+    { hue: 80,  saturation: 0.35, lightness: 0.34 },  // olive
+    { hue: 355, saturation: 0.50, lightness: 0.28 },  // oxblood
 ];

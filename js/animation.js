@@ -4,16 +4,17 @@
  * and deselect (close → return → insert).
  *
  * Uses GSAP (loaded as global via CDN) for smooth easing.
- * Uses morph targets on the cover shell for open/close deformation.
+ * Uses setBookOpenAngle() for spine/cover/page deformation.
  *
- * Mutates: Three.js object transforms, morph target influences, mesh visibility.
+ * Mutates: Three.js object transforms, book geometry state, mesh visibility.
  */
 
 import * as THREE from 'three';
+import { setBookOpenAngle } from './geometry/book-geometry.js';
 import {
     HOVER_SLIDE_DURATION, HOVER_SLIDE_DISTANCE,
     BOOK_PULL_DURATION, BOOK_OPEN_DURATION, BOOK_CLOSE_DURATION,
-    COVER_OPEN_ANGLE, SHELF_DEPTH, BOOK_WIDTH,
+    SHELF_DEPTH, BOOK_WIDTH,
 } from './constants.js';
 
 /* global gsap */
@@ -25,21 +26,19 @@ const EXTRACT_DISTANCE = 0.35;
 /** Position where the open book is displayed (world coordinates) */
 const CENTER_POSITION = new THREE.Vector3(0, 0.75, 0.8);
 
-/** Rotation for the open book facing camera (spine up, pages facing viewer) */
-const CENTER_ROTATION = new THREE.Euler(0, 0, 0);
-
 /** Duration for the centering move (seconds) */
 const CENTER_DURATION = 0.6;
+
+/** Maximum open angle (radians). PI/2 = 90° open, matching reference images. */
+const MAX_OPEN_ANGLE = Math.PI * 0.55;
 
 
 /**
  * Command, specific.
  * Animates a book sliding slightly toward the camera on hover.
  *
- * Mutates: book group position.z.
- *
  * @param {THREE.Group} group - Book group
- * @returns {gsap.core.Tween} The tween (for killing if needed)
+ * @returns {gsap.core.Tween}
  */
 export function animateHoverIn(group) {
     const restZ = group.userData.restPosition.z;
@@ -54,8 +53,6 @@ export function animateHoverIn(group) {
 /**
  * Command, specific.
  * Animates a book sliding back to its rest position on unhover.
- *
- * Mutates: book group position.z.
  *
  * @param {THREE.Group} group - Book group
  * @returns {gsap.core.Tween}
@@ -74,11 +71,9 @@ export function animateHoverOut(group) {
  * Command, specific.
  * Full select animation: extract → center → open.
  *
- * Stage 1 (Extract): Pull book straight out (along +Z in world) to clear neighbors.
- * Stage 2 (Center): Move to center position, rotate to face camera.
- * Stage 3 (Open): Morph target 0→1, separate page blocks, show interior pages.
- *
- * Mutates: group position/rotation, morph targets, mesh visibility.
+ * Stage 1: Pull book straight out (+Z) to clear neighbors.
+ * Stage 2: Move to center position, rotate so pages face camera.
+ * Stage 3: Animate openAngle from 0 → MAX_OPEN_ANGLE using setBookOpenAngle().
  *
  * @param {THREE.Group} group - Book group
  * @param {function} onComplete - Called when fully open
@@ -88,6 +83,10 @@ export function animateSelect(group, onComplete) {
     const ud = group.userData;
     const tl = gsap.timeline({ onComplete });
 
+    /* Proxy object for animating the open angle */
+    const proxy = { openAngle: 0 };
+    group.userData._openProxy = proxy;
+
     /* Stage 1: Extract — pull perpendicular out of shelf */
     tl.to(group.position, {
         z: ud.restPosition.z + EXTRACT_DISTANCE,
@@ -95,14 +94,15 @@ export function animateSelect(group, onComplete) {
         ease: 'power2.inOut',
     });
 
-    /* Also straighten any tilt */
+    /* Straighten tilt */
     tl.to(group.rotation, {
         y: Math.PI / 2,
         duration: BOOK_PULL_DURATION * 0.4,
         ease: 'power2.out',
     }, '<');
 
-    /* Stage 2: Center — move to display position, rotate to face camera */
+    /* Stage 2: Center — move to display position, rotate to face camera.
+     * rotation.y = 0: local Z faces camera. Pages face +Z = toward viewer. */
     tl.to(group.position, {
         x: CENTER_POSITION.x,
         y: CENTER_POSITION.y,
@@ -111,40 +111,23 @@ export function animateSelect(group, onComplete) {
         ease: 'power3.inOut',
     });
 
-    /* Rotate to face camera (spine vertical, cover facing viewer) */
     tl.to(group.rotation, {
         x: 0,
-        y: Math.PI,
+        y: 0,
         z: 0,
         duration: CENTER_DURATION,
         ease: 'power3.inOut',
     }, '<');
 
-    /* Stage 3: Open — morph target + page separation */
-    tl.to(ud.coverShell.morphTargetInfluences, {
-        0: 1.0,
+    /* Stage 3: Open — animate the open angle, updating geometry each frame */
+    tl.to(proxy, {
+        openAngle: MAX_OPEN_ANGLE,
         duration: BOOK_OPEN_DURATION,
         ease: 'power2.out',
-        onStart() {
-            /* Show interior pages when opening begins */
-            ud.interiorLeft.visible = true;
-            ud.interiorRight.visible = true;
+        onUpdate() {
+            setBookOpenAngle(group, proxy.openAngle);
         },
     });
-
-    /* Separate left page block to follow front cover opening */
-    tl.to(ud.leftPageBlock.position, {
-        z: -0.02,
-        x: 0.05,
-        duration: BOOK_OPEN_DURATION,
-        ease: 'power2.out',
-    }, `<`);
-
-    tl.to(ud.leftPageBlock.rotation, {
-        y: COVER_OPEN_ANGLE * 0.3,
-        duration: BOOK_OPEN_DURATION,
-        ease: 'power2.out',
-    }, `<`);
 
     return tl;
 }
@@ -154,44 +137,26 @@ export function animateSelect(group, onComplete) {
  * Command, specific.
  * Full deselect animation: close → return → insert.
  *
- * Reverse of select: morph target 1→0, hide interiors, return to rest.
- *
- * Mutates: group position/rotation, morph targets, mesh visibility.
- *
  * @param {THREE.Group} group - Book group
  * @param {function} onComplete - Called when fully closed and returned
  * @returns {gsap.core.Timeline}
  */
 export function animateDeselect(group, onComplete) {
     const ud = group.userData;
+    const proxy = group.userData._openProxy || { openAngle: MAX_OPEN_ANGLE };
     const tl = gsap.timeline({ onComplete });
 
-    /* Stage 1: Close — morph target back to 0 */
-    tl.to(ud.coverShell.morphTargetInfluences, {
-        0: 0,
+    /* Stage 1: Close — animate open angle back to 0 */
+    tl.to(proxy, {
+        openAngle: 0,
         duration: BOOK_CLOSE_DURATION,
         ease: 'power2.inOut',
-        onComplete() {
-            ud.interiorLeft.visible = false;
-            ud.interiorRight.visible = false;
+        onUpdate() {
+            setBookOpenAngle(group, proxy.openAngle);
         },
     });
 
-    /* Return left page block */
-    tl.to(ud.leftPageBlock.position, {
-        z: ud.leftPageBlock.userData?.restZ ?? ud.leftPageBlock.position.z,
-        x: 0,
-        duration: BOOK_CLOSE_DURATION,
-        ease: 'power2.inOut',
-    }, '<');
-
-    tl.to(ud.leftPageBlock.rotation, {
-        y: 0,
-        duration: BOOK_CLOSE_DURATION,
-        ease: 'power2.inOut',
-    }, '<');
-
-    /* Stage 2: Return — move to extracted position first (reverse centering) */
+    /* Stage 2: Return to extracted position */
     tl.to(group.position, {
         x: ud.restPosition.x,
         y: ud.restPosition.y,
@@ -208,7 +173,7 @@ export function animateDeselect(group, onComplete) {
         ease: 'power3.inOut',
     }, '<');
 
-    /* Stage 3: Insert — slide back into shelf */
+    /* Stage 3: Insert back into shelf */
     tl.to(group.position, {
         z: ud.restPosition.z,
         duration: BOOK_PULL_DURATION * 0.6,

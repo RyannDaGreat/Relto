@@ -28,7 +28,7 @@ const loader = new THREE.TextureLoader();
  * @returns {Promise<THREE.Texture>}
  *
  * @example
- * // await loadTexture('assets/textures/leather/Leather007_1K-JPG_Color.jpg')
+ * // await loadTexture('assets/textures/leather/leather_color.jpg')
  */
 function loadTexture(url) {
     return new Promise((resolve, reject) => {
@@ -165,15 +165,15 @@ export async function loadBaseTextures() {
         woodColor, woodNormal, woodRoughness,
         paperColor, paperNormal, paperRoughness,
     ] = await Promise.all([
-        loadTexture(`${TEXTURE_BASE}/leather/Leather007_1K-JPG_Color.jpg`),
-        loadTexture(`${TEXTURE_BASE}/leather/Leather007_1K-JPG_NormalGL.jpg`),
-        loadTexture(`${TEXTURE_BASE}/leather/Leather007_1K-JPG_Roughness.jpg`),
-        loadTexture(`${TEXTURE_BASE}/wood/Wood049_1K-JPG_Color.jpg`),
-        loadTexture(`${TEXTURE_BASE}/wood/Wood049_1K-JPG_NormalGL.jpg`),
-        loadTexture(`${TEXTURE_BASE}/wood/Wood049_1K-JPG_Roughness.jpg`),
-        loadTexture(`${TEXTURE_BASE}/paper/Paper006_1K-JPG_Color.jpg`),
-        loadTexture(`${TEXTURE_BASE}/paper/Paper006_1K-JPG_NormalGL.jpg`),
-        loadTexture(`${TEXTURE_BASE}/paper/Paper006_1K-JPG_Roughness.jpg`),
+        loadTexture(`${TEXTURE_BASE}/leather/leather_color.jpg`),
+        loadTexture(`${TEXTURE_BASE}/leather/leather_normal.jpg`),
+        loadTexture(`${TEXTURE_BASE}/leather/leather_roughness.jpg`),
+        loadTexture(`${TEXTURE_BASE}/wood/wood_color.jpg`),
+        loadTexture(`${TEXTURE_BASE}/wood/wood_normal.jpg`),
+        loadTexture(`${TEXTURE_BASE}/wood/wood_roughness.jpg`),
+        loadTexture(`${TEXTURE_BASE}/paper/paper_color.jpg`),
+        loadTexture(`${TEXTURE_BASE}/paper/paper_normal.jpg`),
+        loadTexture(`${TEXTURE_BASE}/paper/paper_roughness.jpg`),
     ]);
 
     /* Configure texture properties */

@@ -22,7 +22,7 @@
  */
 
 import * as THREE from 'three';
-import { assembleBook } from './geometry/book-assembly.js';
+import { buildBook } from './geometry/book-geometry.js';
 import { createBookLeatherMaterial } from './textures.js';
 import {
     SHELF_WIDTH, SHELF_HEIGHT, SHELF_DEPTH,
@@ -108,7 +108,7 @@ export function createAllBooks(scene, booksData, leatherTextures = null) {
                     metalness: LEATHER_METALNESS,
                 });
 
-            const bookResult = assembleBook(bookData, coverMat);
+            const bookResult = buildBook(bookData, coverMat);
             assembled.push({ bookData, bookResult });
         }
 

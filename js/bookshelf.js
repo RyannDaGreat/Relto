@@ -21,8 +21,10 @@ import {
 } from './constants.js';
 
 
-/** Real-world size of one wood texture tile (meters) */
-const WOOD_TEXTURE_SCALE = 0.3;
+/** Real-world size of one wood texture tile (meters).
+ * At 0.8m, the 1.6m shelf tiles ~2x horizontally (acceptable).
+ * With 4K textures, each tile has enough detail for this scale. */
+const WOOD_TEXTURE_SCALE = 0.8;
 
 
 /**
