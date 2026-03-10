@@ -9,6 +9,8 @@
 import { createScene } from './scene.js';
 import { createBookshelf } from './bookshelf.js';
 import { createAllBooks } from './books-manager.js';
+import { loadBaseTextures, createWoodMaterial } from './textures.js';
+import { InteractionManager } from './interaction.js';
 
 /**
  * Command, specific.
@@ -24,19 +26,46 @@ async function init() {
         renderer, scene, camera, composer, bloomPass, bokehPass, keyLight,
     } = createScene(canvas);
 
-    /* Load book data */
-    const response = await fetch('books.json');
-    const booksData = await response.json();
-    console.log(`Loaded ${booksData.length} books`);
+    /* Load PBR textures and book data in parallel */
+    const [baseTextures, booksResponse] = await Promise.all([
+        loadBaseTextures(),
+        fetch('books.json'),
+    ]);
+    const booksData = await booksResponse.json();
+    console.log(`Loaded ${booksData.length} books, textures ready`);
 
-    /* Build bookshelf */
-    const shelfGroup = createBookshelf(scene);
+    /* Build bookshelf with wood PBR material */
+    const woodMaterial = createWoodMaterial(baseTextures.wood);
+    const shelfGroup = createBookshelf(scene, woodMaterial);
 
-    /* Create books and place on shelf */
-    const booksMap = createAllBooks(scene, booksData);
+    /* Create books with leather PBR materials */
+    const booksMap = createAllBooks(scene, booksData, baseTextures.leather);
     console.log(`Created ${booksMap.size} book meshes`);
 
-    /* TODO: Set up interaction (Phase 3) */
+    /* Set up interaction */
+    const interaction = new InteractionManager(camera, canvas, booksMap, {
+        onHover(bookId) {
+            console.log(`Hover: ${bookId}`);
+        },
+        onUnhover(bookId) {
+            console.log(`Unhover: ${bookId}`);
+        },
+        onSelect(bookId, onOpenComplete) {
+            console.log(`Select: ${bookId}`);
+            /* TODO: trigger GSAP animation, call onOpenComplete when done */
+            setTimeout(onOpenComplete, 1500);
+        },
+        onDeselect(bookId, onCloseComplete) {
+            console.log(`Deselect: ${bookId}`);
+            /* TODO: trigger GSAP close animation */
+            setTimeout(onCloseComplete, 1000);
+        },
+        onLink(bookId, url) {
+            console.log(`Link: ${bookId} → ${url}`);
+            /* TODO: trigger linking effect then navigate */
+        },
+    });
+
     /* TODO: Set up audio (Phase 5) */
 
     /* Hide loading overlay */
@@ -51,7 +80,7 @@ async function init() {
     animate();
 
     /* Expose for debugging */
-    window.__relto = { scene, camera, renderer, composer, bloomPass, bokehPass };
+    window.__relto = { scene, camera, renderer, composer, bloomPass, bokehPass, interaction };
 }
 
 init();

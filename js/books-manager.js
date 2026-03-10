@@ -23,6 +23,7 @@
 
 import * as THREE from 'three';
 import { assembleBook } from './geometry/book-assembly.js';
+import { createBookLeatherMaterial } from './textures.js';
 import {
     SHELF_WIDTH, SHELF_HEIGHT, SHELF_DEPTH,
     SHELF_BOARD_THICKNESS, SHELF_SIDE_THICKNESS,
@@ -54,17 +55,18 @@ function hslToColor(h, s, l) {
 
 /**
  * Command, specific.
- * Creates all books from the provided data array, assigns placeholder
- * leather-colored materials (one unique color per book), and positions
- * them tightly packed on the bookshelf.
+ * Creates all books from the provided data array, assigns PBR leather
+ * materials (hue-shifted per book), and positions them tightly packed
+ * on the bookshelf.
  *
  * Mutates: adds book Groups to the scene, stores rest positions in userData.
  *
  * @param {THREE.Scene} scene
  * @param {Array<object>} booksData - Array of book configs from books.json
- * @returns {Map<string, object>} Map from book ID to { group, frontHinge, spineMesh, ... }
+ * @param {{ color: THREE.Texture, normal: THREE.Texture, roughness: THREE.Texture }|null} leatherTextures
+ * @returns {Map<string, object>} Map from book ID to { group, coverShell, ... }
  */
-export function createAllBooks(scene, booksData) {
+export function createAllBooks(scene, booksData, leatherTextures = null) {
     const booksMap = new Map();
 
     /* Calculate shelf geometry */
@@ -96,13 +98,15 @@ export function createAllBooks(scene, booksData) {
         const assembled = [];
         for (const bookData of rowBooks) {
             const colorDef = BOOK_COLORS[bookData.colorIndex % BOOK_COLORS.length];
-            const color = hslToColor(colorDef.hue, colorDef.saturation, colorDef.lightness);
 
-            const coverMat = new THREE.MeshStandardMaterial({
-                color,
-                roughness: LEATHER_ROUGHNESS,
-                metalness: LEATHER_METALNESS,
-            });
+            /* Use PBR hue-shifted leather if textures loaded, else flat color */
+            const coverMat = leatherTextures
+                ? createBookLeatherMaterial(leatherTextures, colorDef)
+                : new THREE.MeshStandardMaterial({
+                    color: hslToColor(colorDef.hue, colorDef.saturation, colorDef.lightness),
+                    roughness: LEATHER_ROUGHNESS,
+                    metalness: LEATHER_METALNESS,
+                });
 
             const bookResult = assembleBook(bookData, coverMat);
             assembled.push({ bookData, bookResult });
