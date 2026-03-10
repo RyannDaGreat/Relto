@@ -82,66 +82,95 @@ function seededRandom(seed) {
 
 
 /**
- * Pure function, specific.
- * Computes spine arc parameters that maintain fixed endpoint positions.
+ * Pure function, general.
+ * Evaluates a cubic Hermite spline at parameter t.
  *
- * The spine is a circular arc from (0, y, -spineRadius) to (0, y, +spineRadius),
- * bulging toward +X. As the book opens, the arc radius grows and the center
- * shifts outward, but the endpoints always connect to the cover hinge points.
- *
- * Math: for a symmetric arc with chord = 2*spineRadius and additional sweep
- * of openAngle beyond the base semicircle:
- *   halfAngle = openAngle / 2
- *   R = spineRadius / cos(halfAngle)
- *   centerX = spineRadius * tan(halfAngle)
- *
- * @param {number} spineRadius - Half book thickness when closed
- * @param {number} openAngle - 0 = closed, ~PI = flat open
- * @returns {{ R: number, cx: number, startAngle: number, endAngle: number }}
+ * @param {number} p0 - Start position
+ * @param {number} p1 - End position
+ * @param {number} t0 - Start tangent
+ * @param {number} t1 - End tangent
+ * @param {number} t - Parameter [0, 1]
+ * @returns {number}
  *
  * @example
- * // getSpineArc(0.03, 0) → { R: 0.03, cx: 0, start: -PI/2, end: PI/2 }
- * // getSpineArc(0.03, PI/2) → { R: 0.0424, cx: 0.03, start: -PI*3/4, end: PI*3/4 }
+ * // hermite(0, 1, 1, 1, 0.5) → 0.5
  */
-function getSpineArc(spineRadius, openAngle) {
-    const halfAngle = openAngle / 2;
-    const cosHalf = Math.cos(halfAngle);
+function hermite(p0, p1, t0, t1, t) {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * p0
+         + (t3 - 2 * t2 + t) * t0
+         + (-2 * t3 + 3 * t2) * p1
+         + (t3 - t2) * t1;
+}
 
-    /* Avoid division by zero near 180° — clamp minimum cos */
-    const safecos = Math.max(cosHalf, 0.05);
-    const R = spineRadius / safecos;
-    const cx = spineRadius * Math.sin(halfAngle) / safecos;
 
-    return {
-        R,
-        cx,
-        startAngle: -(Math.PI / 2 + halfAngle),
-        endAngle: Math.PI / 2 + halfAngle,
-    };
+/**
+ * Pure function, general.
+ * Evaluates the derivative of a cubic Hermite spline at parameter t.
+ *
+ * @param {number} p0 - Start position
+ * @param {number} p1 - End position
+ * @param {number} t0 - Start tangent
+ * @param {number} t1 - End tangent
+ * @param {number} t - Parameter [0, 1]
+ * @returns {number}
+ *
+ * @example
+ * // hermiteDeriv(0, 1, 1, 1, 0) → 1 (matches start tangent)
+ */
+function hermiteDeriv(p0, p1, t0, t1, t) {
+    const t2 = t * t;
+    return (6 * t2 - 6 * t) * p0
+         + (3 * t2 - 4 * t + 1) * t0
+         + (-6 * t2 + 6 * t) * p1
+         + (3 * t2 - 2 * t) * t1;
 }
 
 
 /**
  * Pure function, specific.
- * Creates a spine strip geometry — a curved surface connecting back and front cover edges.
- * Outer normals point away from arc center, inner normals point toward it.
+ * Creates a spine strip geometry using a Hermite spline that smoothly
+ * flattens as the book opens.
  *
- * Endpoints are always at (0, y, ±spineRadius), matching the cover hinge positions
- * regardless of open angle.
+ * When closed: the spline approximates a semicircle (bulging toward +X).
+ * When fully open (PI): the spline flattens to nearly straight.
+ *
+ * The tangent at the back hinge is fixed (+X). The tangent at the front
+ * hinge rotates with the front cover (-openAngle around Y), causing the
+ * spine to naturally flatten as the book opens wider.
+ *
+ * Endpoints are always at (0, y, ±spineRadius) — guaranteed.
  *
  * @param {number} spineRadius - Half book thickness when closed
  * @param {number} height - Book height
- * @param {number} thickness - Cover board thickness (spine shell thickness)
- * @param {number} openAngle - 0 = closed, ~PI = flat open
- * @param {number} [arcSegs=12] - Arc segments
+ * @param {number} thickness - Cover board thickness
+ * @param {number} openAngle - 0 = closed, PI = flat open
+ * @param {number} [arcSegs=12] - Curve segments
  * @param {number} [heightSegs=4] - Height segments
  * @returns {THREE.BufferGeometry}
  *
  * @example
- * // createSpineGeometry(0.03, 0.28, 0.003, 0) → closed semicircle
+ * // createSpineGeometry(0.03, 0.28, 0.003, 0) → semicircle spine
+ * // createSpineGeometry(0.03, 0.28, 0.003, PI) → nearly flat spine
  */
 function createSpineGeometry(spineRadius, height, thickness, openAngle, arcSegs = 12, heightSegs = 4) {
-    const { R, cx, startAngle, endAngle } = getSpineArc(spineRadius, openAngle);
+    /* Tangent magnitude: 4*r gives best semicircle approximation for a single
+     * Hermite segment spanning the full half-circle. */
+    const m = 4 * spineRadius;
+
+    /* Hermite endpoints in the XZ plane (Y is height, handled separately) */
+    const p0x = 0, p0z = -spineRadius;
+    const p1x = 0, p1z = spineRadius;
+
+    /* Back hinge tangent: always +X (back cover is fixed) */
+    const t0x = m, t0z = 0;
+
+    /* Front hinge tangent: rotates with the front cover.
+     * Original tangent direction is (-1, 0) in XZ. After rotating by
+     * -openAngle around Y: (-cos(α), -sin(α)). */
+    const t1x = -Math.cos(openAngle) * m;
+    const t1z = -Math.sin(openAngle) * m;
 
     const vertCount = (arcSegs + 1) * (heightSegs + 1) * 2;
     const positions = new Float32Array(vertCount * 3);
@@ -151,10 +180,8 @@ function createSpineGeometry(spineRadius, height, thickness, openAngle, arcSegs 
     let vi = 0;
     for (let surface = 0; surface < 2; surface++) {
         const isOuter = surface === 0;
-        const r = isOuter ? R : R - thickness;
         const nSign = isOuter ? 1 : -1;
-        /* Inner surface center shifts proportionally */
-        const innerCx = isOuter ? cx : cx * (R - thickness) / R;
+        const offset = isOuter ? 0 : -thickness;
 
         for (let iy = 0; iy <= heightSegs; iy++) {
             const v = iy / heightSegs;
@@ -162,16 +189,30 @@ function createSpineGeometry(spineRadius, height, thickness, openAngle, arcSegs 
 
             for (let ia = 0; ia <= arcSegs; ia++) {
                 const u = ia / arcSegs;
-                const angle = lerp(startAngle, endAngle, u);
 
-                const surfCx = isOuter ? cx : innerCx;
-                positions[vi * 3] = surfCx + r * Math.cos(angle);
+                /* Evaluate Hermite curve in XZ */
+                const cx = hermite(p0x, p1x, t0x, t1x, u);
+                const cz = hermite(p0z, p1z, t0z, t1z, u);
+
+                /* Tangent vector (derivative) for normal calculation */
+                const dx = hermiteDeriv(p0x, p1x, t0x, t1x, u);
+                const dz = hermiteDeriv(p0z, p1z, t0z, t1z, u);
+
+                /* Normal = perpendicular to tangent in XZ plane.
+                 * Tangent (dx, dz) → outward normal (dz, -dx) — rotated 90° CW.
+                 * Normalize it. */
+                const nLen = Math.sqrt(dz * dz + dx * dx) || 1;
+                const nx = (dz / nLen) * nSign;
+                const nz = (-dx / nLen) * nSign;
+
+                /* Offset position along normal for inner surface */
+                positions[vi * 3] = cx + nx * offset;
                 positions[vi * 3 + 1] = y;
-                positions[vi * 3 + 2] = r * Math.sin(angle);
+                positions[vi * 3 + 2] = cz + nz * offset;
 
-                normals[vi * 3] = Math.cos(angle) * nSign;
+                normals[vi * 3] = nx;
                 normals[vi * 3 + 1] = 0;
-                normals[vi * 3 + 2] = Math.sin(angle) * nSign;
+                normals[vi * 3 + 2] = nz;
 
                 uvs[vi * 2] = u;
                 uvs[vi * 2 + 1] = v;

@@ -24,14 +24,15 @@ import {
 const EXTRACT_DISTANCE = 0.35;
 
 /** Position where the open book is displayed (world coordinates).
- * Camera is at z=2.0, so z=1.2 puts book 0.8m from camera — fills the frame. */
-const CENTER_POSITION = new THREE.Vector3(0, 0.75, 1.2);
+ * Camera is at z=2.0, so z=1.4 puts book 0.6m from camera — fills ~65% of frame height. */
+const CENTER_POSITION = new THREE.Vector3(0, 0.75, 1.4);
 
 /** Duration for the centering move (seconds) */
 const CENTER_DURATION = 0.6;
 
-/** Maximum open angle (radians). ~100° produces a natural open look. */
-const MAX_OPEN_ANGLE = Math.PI * 0.55;
+/** Maximum open angle (radians). ~135° = wide open like a linking book in Uru.
+ * Cover swings past vertical, exposing full page spread. */
+const MAX_OPEN_ANGLE = Math.PI * 0.75;
 
 
 /**
