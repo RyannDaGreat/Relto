@@ -1,9 +1,19 @@
 /**
- * Page fan geometry — individually curved page strips replacing rigid page blocks.
+ * Page fan geometry — offset curve model for individually curved page strips.
  *
  * Each side of the book (left/right) gets one fan mesh containing N page strips.
  * When closed, all pages are flat and stacked (solid block appearance).
- * When open, inner pages curve more than outer pages, creating a wing shape.
+ * When open, the innermost page (page 0) defines a base curve, and each
+ * subsequent page is an offset curve at increasing distance from page 0.
+ *
+ * Offset curves naturally produce:
+ *   - Uniform separation between pages (no intersection guaranteed)
+ *   - Outer pages with less curvature than inner pages
+ *   - A smooth wing/fan shape matching real book physics
+ *
+ * Pages start at x=0 (spine hinge line). In a real book, pages are glued
+ * to the spine — no gap at the spine edge. Cover overhang only applies
+ * to the three outer edges (fore-edge, head, tail).
  *
  * Each fan mesh has 2 material groups:
  *   - Group 0: page 0 outward face (interior texture — linking panel or D'ni text)
@@ -16,17 +26,17 @@
  *         For each width col ix (0..W):
  *           → vertex
  *
- * The curve model traces each page numerically:
- *   angle(s) = exitAngle × (1 - s/pageWidth)^curvePower
- *   posX += ds × cos(angle), posZ += ds × sin(angle)
+ * Offset curve math:
+ *   Base curve angle(s) = exitAngle × (1 - s/pageWidth)^curvePower
+ *   Base trace: posX += ds × cos(angle), posZ += curveSign × ds × sin(angle)
+ *   Offset: x_i = baseX + curveSign × D_i × sin(angle)
+ *           z_i = startZ + baseZ - D_i × cos(angle)
  *
- * This preserves arc length (inextensible pages) and creates the
- * characteristic "steep near spine, flat near fore-edge" wing profile.
+ * curveSign: +1 for right fan (curves toward +Z), -1 for left fan (curves toward -Z).
  */
 
 import * as THREE from 'three';
 import {
-    BOOK_PAGE_INSET,
     PAGE_FAN_COUNT, PAGE_FAN_WIDTH_SEGS,
     PAGE_FAN_CURVE_POWER, PAGE_FAN_FULL_ANGLE,
     PAGE_FAN_MAX_EXIT_ANGLE,
@@ -41,24 +51,26 @@ import {
  * The geometry is initialized flat (closed state). Call updatePageFanPositions()
  * each frame to animate the fan curve.
  *
- * @param {number} pageWidth - Width of each page (spine inset to fore-edge)
+ * @param {number} pageWidth - Width of each page (spine to fore-edge, no inset)
  * @param {number} pageHeight - Height of each page
  * @param {number} startZ - Z position of innermost page (page 0)
  * @param {number} endZ - Z position of outermost page (page N-1)
+ * @param {number} curveSign - +1 for right fan (curves +Z), -1 for left fan (curves -Z)
  * @param {number} [pageCount=PAGE_FAN_COUNT]
  * @param {number} [widthSegs=PAGE_FAN_WIDTH_SEGS]
  * @returns {{ geometry: THREE.BufferGeometry, config: object }}
  *   config contains pre-computed layout data for updatePageFanPositions()
  *
  * @example
- * // Right fan: innermost at z=0, outermost at z=-0.02
- * // const { geometry, config } = createPageFanGeometry(0.17, 0.26, 0, -0.02);
+ * // Right fan: innermost at z=0, outermost at z=-0.02, curves toward +Z
+ * // const { geometry, config } = createPageFanGeometry(0.186, 0.272, 0, -0.027, +1);
  */
 export function createPageFanGeometry(
     pageWidth,
     pageHeight,
     startZ,
     endZ,
+    curveSign,
     pageCount = PAGE_FAN_COUNT,
     widthSegs = PAGE_FAN_WIDTH_SEGS,
 ) {
@@ -70,13 +82,6 @@ export function createPageFanGeometry(
     const positions = new Float32Array(totalVerts * 3);
     const normals = new Float32Array(totalVerts * 3);
     const uvs = new Float32Array(totalVerts * 2);
-
-    /* Pre-compute z_base for each page */
-    const zBases = new Float32Array(pageCount);
-    for (let i = 0; i < pageCount; i++) {
-        const t = pageCount > 1 ? i / (pageCount - 1) : 0;
-        zBases[i] = startZ + (endZ - startZ) * t;
-    }
 
     /* Initialize UVs (static — don't change during animation) */
     for (let p = 0; p < pageCount; p++) {
@@ -91,17 +96,26 @@ export function createPageFanGeometry(
         }
     }
 
-    /* Initialize positions flat (closed state) */
+    /* Initialize positions flat (closed state).
+     * Pages start at x=0 (spine edge) and extend to x=pageWidth.
+     * Page 0 at z=startZ, page N-1 at z=endZ. */
     const ds = pageWidth / widthSegs;
+    const totalThickness = Math.abs(startZ - endZ);
+    const halfH = pageHeight / 2;
+
     for (let p = 0; p < pageCount; p++) {
+        const pageFrac = pageCount > 1 ? p / (pageCount - 1) : 0;
+        const offsetD = pageFrac * totalThickness;
+        const z = startZ - offsetD;
+
         for (let f = 0; f < 2; f++) {
             const nSign = f === 0 ? 1 : -1;
             for (let iy = 0; iy < 2; iy++) {
                 for (let ix = 0; ix <= widthSegs; ix++) {
                     const vi = p * vertsPerPage + f * vertsPerFace + iy * colCount + ix;
-                    positions[vi * 3] = BOOK_PAGE_INSET + ix * ds;
-                    positions[vi * 3 + 1] = (iy === 0 ? -1 : 1) * pageHeight / 2;
-                    positions[vi * 3 + 2] = zBases[p];
+                    positions[vi * 3] = ix * ds;
+                    positions[vi * 3 + 1] = iy === 0 ? -halfH : halfH;
+                    positions[vi * 3 + 2] = z;
                     normals[vi * 3] = 0;
                     normals[vi * 3 + 1] = 0;
                     normals[vi * 3 + 2] = nSign;
@@ -157,7 +171,9 @@ export function createPageFanGeometry(
         colCount,
         vertsPerFace,
         vertsPerPage,
-        zBases,
+        startZ,
+        totalThickness,
+        curveSign,
         ds: pageWidth / widthSegs,
     };
 
@@ -167,12 +183,20 @@ export function createPageFanGeometry(
 
 /**
  * Command, specific.
- * Updates page fan positions and normals in-place for the current open angle.
+ * Updates page fan positions and normals in-place using the offset curve model.
  *
- * Each page's curve is traced numerically:
- *   exitAngle_i = MAX_EXIT * (1 - i/(N-1)) * min(1, openAngle/FAN_FULL_ANGLE)
- *   angle(s) = exitAngle * (1 - s/pageWidth)^curvePower
- *   posX += ds * cos(angle), posZ += ds * sin(angle)
+ * The innermost page (page 0) defines a base curve traced numerically:
+ *   exitAngle = MAX_EXIT × min(1, openAngle / FAN_FULL_ANGLE)
+ *   angle(s) = exitAngle × (1 - s/pageWidth)^curvePower
+ *
+ * Each subsequent page i is an offset curve at distance D_i from page 0:
+ *   x_i = baseX + curveSign × D_i × sin(angle)
+ *   z_i = startZ + baseZ - D_i × cos(angle)
+ *
+ * Offset curves guarantee:
+ *   - Uniform separation (no intersection)
+ *   - Outer pages naturally less curved than inner pages
+ *   - Closed state = flat rectangular stack
  *
  * Mutates: geometry position and normal buffer attributes.
  *
@@ -183,7 +207,8 @@ export function createPageFanGeometry(
 export function updatePageFanPositions(geometry, openAngle, config) {
     const {
         pageWidth, pageHeight, pageCount, widthSegs,
-        colCount, vertsPerFace, vertsPerPage, zBases, ds,
+        colCount, vertsPerFace, vertsPerPage,
+        startZ, totalThickness, curveSign, ds,
     } = config;
 
     const pos = geometry.attributes.position.array;
@@ -192,31 +217,38 @@ export function updatePageFanPositions(geometry, openAngle, config) {
     const openBlend = Math.min(1, openAngle / PAGE_FAN_FULL_ANGLE);
     const halfH = pageHeight / 2;
 
-    for (let p = 0; p < pageCount; p++) {
-        /* Exit angle: inner pages (p=0) get max, outer (p=N-1) get 0 */
-        const pageFraction = pageCount > 1 ? p / (pageCount - 1) : 0;
-        const exitAngle = PAGE_FAN_MAX_EXIT_ANGLE * (1 - pageFraction) * openBlend;
+    /* 1. Trace base page (page 0): maximum curvature */
+    const baseExitAngle = PAGE_FAN_MAX_EXIT_ANGLE * openBlend;
 
-        /* Numerical trace of page curve */
-        let traceX = 0;
-        let traceZ = 0;
+    const baseAngles = new Float32Array(colCount);
+    const baseX = new Float32Array(colCount);
+    const baseZ = new Float32Array(colCount);
+
+    for (let ix = 0; ix <= widthSegs; ix++) {
+        const t = ix / widthSegs;
+        baseAngles[ix] = baseExitAngle * Math.pow(1 - t, PAGE_FAN_CURVE_POWER);
+    }
+
+    baseX[0] = 0;
+    baseZ[0] = 0;
+    for (let ix = 1; ix <= widthSegs; ix++) {
+        baseX[ix] = baseX[ix - 1] + ds * Math.cos(baseAngles[ix - 1]);
+        baseZ[ix] = baseZ[ix - 1] + curveSign * ds * Math.sin(baseAngles[ix - 1]);
+    }
+
+    /* 2. Compute each page as offset curve of the base */
+    for (let p = 0; p < pageCount; p++) {
+        const pageFrac = pageCount > 1 ? p / (pageCount - 1) : 0;
+        const offsetD = pageFrac * totalThickness;
 
         for (let ix = 0; ix <= widthSegs; ix++) {
-            if (ix > 0) {
-                /* Forward Euler: advance using angle at previous vertex */
-                const prevT = (ix - 1) / widthSegs;
-                const prevAngle = exitAngle * Math.pow(1 - prevT, PAGE_FAN_CURVE_POWER);
-                traceX += ds * Math.cos(prevAngle);
-                traceZ += ds * Math.sin(prevAngle);
-            }
+            const a = baseAngles[ix];
+            const x = baseX[ix] + curveSign * offsetD * Math.sin(a);
+            const z = startZ + baseZ[ix] - offsetD * Math.cos(a);
 
-            const x = BOOK_PAGE_INSET + traceX;
-            const z = zBases[p] + traceZ;
-
-            /* Normal at this vertex */
-            const curAngle = exitAngle * Math.pow(1 - ix / widthSegs, PAGE_FAN_CURVE_POWER);
-            const nxOut = -Math.sin(curAngle);
-            const nzOut = Math.cos(curAngle);
+            /* Surface normal: perpendicular to page tangent, outward face (+Z when flat) */
+            const nxOut = -curveSign * Math.sin(a);
+            const nzOut = Math.cos(a);
 
             /* Write to all 4 vertex instances (2 faces × 2 heights) */
             for (let f = 0; f < 2; f++) {

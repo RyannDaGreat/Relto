@@ -28,7 +28,7 @@
 
 import * as THREE from 'three';
 import {
-    BOOK_COVER_THICKNESS, BOOK_PAGE_INSET,
+    BOOK_COVER_THICKNESS,
     BOOK_COVER_OVERHANG,
     PAPER_COLOR, PAPER_ROUGHNESS, PAPER_METALNESS,
     LEATHER_ROUGHNESS, LEATHER_METALNESS,
@@ -313,8 +313,11 @@ export function buildBook(config, coverMaterial = null) {
     backCover.receiveShadow = true;
     backHalf.add(backCover);
 
-    /* Page dimensions */
-    const pageWidth = coverWidth - BOOK_COVER_OVERHANG - BOOK_PAGE_INSET;
+    /* Page dimensions.
+     * Pages extend from x=0 (spine edge) to x=pageWidth.
+     * No spine inset — pages attach directly to the spine.
+     * Cover overhang only at fore-edge, head, and tail. */
+    const pageWidth = coverWidth - BOOK_COVER_OVERHANG;
     const pageHeight = bookHeight - BOOK_COVER_OVERHANG * 2;
     const pageThicknessHalf = pageThickness / 2;
 
@@ -330,14 +333,16 @@ export function buildBook(config, coverMaterial = null) {
         color: 0xf5efe6, roughness: 0.9, metalness: 0.0,
     });
 
-    /* Right fan: replaces rightPages box + interiorRight plane.
+    /* Right fan: pages attach at spine (x=0), curve toward +Z when open.
      * Page 0 (innermost) at z=0, page N-1 (outermost) at z=-pageThicknessHalf.
      * Material group 0 = interior right texture (page 0 outward face).
-     * Material group 1 = cream paper (everything else). */
+     * Material group 1 = cream paper (everything else).
+     * curveSign = +1: right fan curves toward +Z (upward from back cover). */
     const rightFanResult = createPageFanGeometry(
         pageWidth, pageHeight,
         0,                      /* startZ: innermost page at z=0 */
         -pageThicknessHalf,     /* endZ: outermost page against back cover */
+        +1,                     /* curveSign: curves toward +Z */
     );
     const rightFan = new THREE.Mesh(
         rightFanResult.geometry,
@@ -367,13 +372,15 @@ export function buildBook(config, coverMaterial = null) {
     frontCover.receiveShadow = true;
     frontHalf.add(frontCover);
 
-    /* Left fan: replaces leftPages box + interiorLeft plane.
-     * In frontHalf local space, pages sit between the cover and spine.
-     * Page 0 (innermost) at z=-COVER_THICKNESS, page N-1 (outermost) deeper. */
+    /* Left fan: pages in frontHalf local space, curve toward -Z (toward book center).
+     * In frontHalf local space, -Z rotates to +Z world when open.
+     * Page 0 (innermost) at z=-COVER_THICKNESS, page N-1 (outermost) deeper.
+     * curveSign = -1: left fan curves toward -Z in local space (upward when book is open). */
     const leftFanResult = createPageFanGeometry(
         pageWidth, pageHeight,
         -BOOK_COVER_THICKNESS,                          /* startZ: innermost */
         -(BOOK_COVER_THICKNESS + pageThicknessHalf),    /* endZ: outermost, against cover */
+        -1,                                             /* curveSign: curves toward -Z local */
     );
     const leftFan = new THREE.Mesh(
         leftFanResult.geometry,
