@@ -56,25 +56,51 @@ Relto/
 │   ├── constants.js             # ALL named constants (no magic numbers anywhere)
 │   ├── scene.js                 # Three.js scene, camera, lights, renderer, post-processing
 │   ├── bookshelf.js             # Wooden bookshelf geometry (shelves, sides, trim)
-│   ├── book.js                  # Single book geometry factory (REAL geometry, not cubes)
 │   ├── books-manager.js         # Creates/manages all 16 books from books.json
-│   ├── textures.js              # Texture loading, Canvas2D hue-shifting, procedural aging
-│   ├── interaction.js           # Raycaster, hover/click, state machine
-│   ├── animation.js             # GSAP timelines: slide, pull, open, close, link
-│   ├── linking-panel.js         # Open book interior: parchment, D'ni glyphs, preview
-│   ├── dni-glyphs.js            # Procedural D'ni-inspired symbol generator
-│   ├── audio.js                 # Web Audio API sound manager
-│   └── effects.js               # Linking transition: bloom, ripple, DoF, fade
+│   ├── textures.js              # PBR texture loading + Canvas2D hue-shifting for leather variants
+│   ├── interaction.js           # Raycaster + state machine (hover/click/extract/center/open/close/return)
+│   ├── animation.js             # GSAP animation pipeline (all book transition stages)
+│   ├── geometry/
+│   │   ├── cover-shell.js       # Unified cover shell BufferGeometry with morph targets
+│   │   ├── cover.js             # Book cover geometry (beveled ExtrudeGeometry)
+│   │   ├── page-block.js        # Page block geometry + page-edge normal map
+│   │   ├── spine.js             # Spine geometry with morph targets
+│   │   └── book-assembly.js     # Assembles all parts into a book Group
+│   ├── linking-panel.js         # [NOT YET CREATED] Open book interior: parchment, D'ni glyphs, preview
+│   ├── dni-glyphs.js            # [NOT YET CREATED] Procedural D'ni-inspired symbol generator
+│   ├── audio.js                 # [NOT YET CREATED] Web Audio API sound manager
+│   └── effects.js               # [NOT YET CREATED] Linking transition: bloom, ripple, DoF, fade
 ├── assets/
-│   ├── textures/                # Downloaded CC0 PBR textures (leather, wood, paper)
-│   ├── sounds/                  # Linking sound, page turn, book slide
-│   └── screenshots/             # Project website screenshots (400x300 JPG)
+│   ├── textures/
+│   │   ├── leather/             # ambientCG Leather007 4K PBR (Color, NormalGL, Roughness)
+│   │   ├── wood/                # ambientCG Wood049 4K PBR (Color, NormalGL, Roughness)
+│   │   └── paper/               # ambientCG Paper006 1K PBR (Color, NormalGL, Roughness)
+│   └── reference/               # Reference images (Relto bookshelf, linking books)
 ├── tools/
-│   ├── capture_screenshots.js   # Puppeteer: capture project website screenshots
-│   ├── download_textures.sh     # Download CC0 textures from ambientCG
-│   └── visual_qa.js             # Puppeteer: capture scene states for VLM review
+│   ├── interaction_test.js      # Puppeteer: automated interaction flow testing
+│   └── visual_test.js           # Puppeteer: scene capture for visual QA
 └── ultra-fast-image-gen/        # Sub-dump: AI image gen for reference imagery/textures
 ```
+
+## Current Status
+
+**Tasks completed**: #1 (scaffold), #2 (bookshelf geometry), #3 (book geometry), #4 (CC0 PBR textures downloaded), #5 (texture variant pipeline), #6 (books-manager), #7 (interaction system).
+
+**Task in progress**: #8 (GSAP animations) — full animation pipeline is functional but being tuned.
+
+**What is working now:**
+- PBR textures are wired in and rendering: wood bookshelf with grain, leather books with hue-shifted per-book colors
+- Full animation pipeline: hover slide → extract perpendicular → center → open with morph target → close → return → insert
+- Interaction state machine with raycaster: hover detection, click-to-extract, escape/click-outside to close
+- 16 books placed on shelf from books.json with unique hue-shifted leather materials
+- Cover shell with morph targets for open/close deformation
+
+**Known Issues (active):**
+- Wood texture tiles too many times (5x across shelf width) — need larger scale or 4K textures
+- Book leather is too dark and monotonous — needs brightness adjustment, patterns, embossing
+- Texture stretching on cover shell UV mapping needs review
+- Interior pages not visible when book opens (position/visibility issue)
+- Book center position being tuned (currently z=0.8)
 
 ## Book Geometry Requirements (CRITICAL — NOT CUBES — DEFORMABLE MESH)
 
@@ -367,13 +393,17 @@ tools/
 └── visual_qa.js                # Puppeteer scene capture for VLM review
 ```
 
-### Runtime Texture Loading
+### Current Texture Pipeline (Runtime)
 
-At runtime (serving), the app simply loads pre-baked textures from `assets/books/{id}/`. The factory is a dev tool — it runs during authoring to generate/iterate on book appearances. This means:
-- No Canvas2D texture generation at runtime (fast load)
-- Textures are committed to git (reproducible)
-- Easy to iterate: change factory config → re-run → see results
-- The factory can be re-run selectively per book
+The current implementation uses **runtime Canvas2D hue-shifting** (not pre-baked). This will eventually migrate to the build-time factory above, but for now:
+
+1. **Base PBR textures loaded**: ambientCG CC0 textures from `assets/textures/` — Leather007 4K, Wood049 4K (Color, NormalGL, Roughness maps each), Paper006 1K
+2. **Per-book leather variants**: `js/textures.js` loads the base leather Color map into a Canvas2D, applies HSL hue-shifting to produce a unique color per book, then creates a new `THREE.CanvasTexture` from the result
+3. **Normal and roughness maps**: shared across all books (not hue-shifted — same leather grain for all)
+4. **Wood textures**: applied to bookshelf geometry with repeat tiling
+5. **Paper textures**: applied to page block geometry
+
+This approach is fast enough for 16 books but produces monotonous results — all books have the same leather pattern, just color-shifted. The build-time factory (above) will replace this with unique per-book cover designs, embossing, icons, and wear patterns.
 
 Color distribution for 16 books:
 - Deep crimson, burgundy, navy blue, forest green, burnt orange, dark teal, chocolate brown, midnight purple, rust red, slate gray, emerald, golden brown, charcoal, sapphire, olive, oxblood
@@ -513,6 +543,23 @@ The reverse animation plays back the stages in reverse order:
 
 The reverse must be smooth and continuous — no snapping or teleporting.
 
+### Implementation Status (Animation)
+
+The full animation pipeline in `js/animation.js` is **implemented and functional** using GSAP 3. The stages implemented are:
+
+**Forward (open):**
+1. **Hover slide** — book slides slightly forward on hover (subtle, ~0.02m Z+)
+2. **Extract perpendicular** — book pulls straight out from shelf (Z+, 0.3s, ease-out)
+3. **Center** — book moves to camera-centered display position (currently z=0.8, 0.6s, power3.inOut) with rotation to face camera
+4. **Open with morph target** — front cover rotates open, spine morph target interpolates from closed (round) to open (V-shape), 0.8s
+
+**Reverse (close):**
+1. **Close** — cover closes, spine un-deforms (morph target back to 0)
+2. **Return** — book moves back to extraction point
+3. **Insert** — book slides back into shelf slot
+
+The interaction state machine in `js/interaction.js` drives these transitions. States: IDLE, HOVERING, EXTRACTING, CENTERING, OPENING, OPEN, CLOSING, RETURNING, INSERTING.
+
 ### Collision Avoidance
 
 During EXTRACTING, the book must clear its neighbors:
@@ -538,24 +585,25 @@ at a basic level. Think of it as a Vulkan-style pipeline — each module is a pl
 
 ```
 js/
-├── main.js                  # Orchestrator: wires modules together
-├── constants.js             # Pure data, no deps
-├── scene.js                 # Three.js scene/camera/lights/renderer/post-processing
+├── main.js                  # [IMPLEMENTED] Orchestrator: wires modules together
+├── constants.js             # [IMPLEMENTED] Pure data, no deps
+├── scene.js                 # [IMPLEMENTED] Three.js scene/camera/lights/renderer/post-processing
 ├── geometry/                # Book geometry sub-library
-│   ├── cover.js             # Book cover geometry (beveled ExtrudeGeometry)
-│   ├── spine.js             # Spine geometry with morph targets
-│   ├── page-block.js        # Page block geometry + page-edge normal map
-│   └── book-assembly.js     # Assembles all parts into a book Group
-├── bookshelf.js             # Wooden bookshelf geometry
-├── textures.js              # Texture loading + runtime texture utilities
-├── books-manager.js         # Creates all books from config, places on shelf
-├── interaction.js           # Raycaster + state machine (the state machine ONLY)
-├── animation.js             # GSAP timelines for each transition
-├── parallax.js              # Optional: mouse parallax effect
-├── linking-panel.js         # Open book interior content
-├── dni-glyphs.js            # D'ni symbol generator
-├── audio.js                 # Sound effects
-└── effects.js               # Linking transition visual effects
+│   ├── cover-shell.js       # [IMPLEMENTED] Unified cover shell BufferGeometry with morph targets
+│   ├── cover.js             # [IMPLEMENTED] Book cover geometry (beveled ExtrudeGeometry)
+│   ├── spine.js             # [IMPLEMENTED] Spine geometry with morph targets
+│   ├── page-block.js        # [IMPLEMENTED] Page block geometry + page-edge normal map
+│   └── book-assembly.js     # [IMPLEMENTED] Assembles all parts into a book Group
+├── bookshelf.js             # [IMPLEMENTED] Wooden bookshelf geometry
+├── textures.js              # [IMPLEMENTED] PBR texture loading + Canvas2D hue-shifting
+├── books-manager.js         # [IMPLEMENTED] Creates all books from config, places on shelf
+├── interaction.js           # [IMPLEMENTED] Raycaster + state machine
+├── animation.js             # [IMPLEMENTED] GSAP animation pipeline (all stages)
+├── parallax.js              # [NOT YET] Optional: mouse parallax effect
+├── linking-panel.js         # [NOT YET] Open book interior content
+├── dni-glyphs.js            # [NOT YET] D'ni symbol generator
+├── audio.js                 # [NOT YET] Sound effects
+└── effects.js               # [NOT YET] Linking transition visual effects
 ```
 
 Separation principle: `interaction.js` owns the STATE MACHINE only. It delegates
@@ -670,12 +718,14 @@ All textures must be scaled to physical dimensions:
 
 ## Success Criteria
 
-- [ ] 16 unique, visually distinct leather-bound books on a wooden bookshelf
-- [ ] Books have realistic geometry (beveled edges, rounded spine, visible page edges)
-- [ ] Hover slides book out with subtle glow
-- [ ] Click opens book with satisfying multi-phase animation (pull, center, open)
+- [x] 16 books on a wooden bookshelf with PBR textures (hue-shifted leather, wood grain)
+- [x] Books have realistic geometry (cover shell with morph targets, page blocks, spine)
+- [x] Hover slides book out
+- [x] Click opens book with multi-phase animation (extract, center, open with morph)
+- [ ] Books visually distinct beyond color (embossing, patterns, wear) — currently monotonous
 - [ ] Open book shows aged parchment with D'ni text (left) and project screenshot (right)
 - [ ] Clicking linking panel triggers sound + visual effect + navigation
 - [ ] Lighting, shadows, and AO make the scene feel real
 - [ ] DoF blur on background when book is open
 - [ ] Passes VLM critique for visual quality
+- [ ] Interior pages visible when book opens (currently broken — position/visibility issue)

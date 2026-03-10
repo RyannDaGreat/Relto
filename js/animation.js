@@ -23,13 +23,14 @@ import {
 /** Distance to pull book out of shelf before centering (meters) */
 const EXTRACT_DISTANCE = 0.35;
 
-/** Position where the open book is displayed (world coordinates) */
-const CENTER_POSITION = new THREE.Vector3(0, 0.75, 0.8);
+/** Position where the open book is displayed (world coordinates).
+ * Camera is at z=2.0, so z=1.2 puts book 0.8m from camera — fills the frame. */
+const CENTER_POSITION = new THREE.Vector3(0, 0.75, 1.2);
 
 /** Duration for the centering move (seconds) */
 const CENTER_DURATION = 0.6;
 
-/** Maximum open angle (radians). PI/2 = 90° open, matching reference images. */
+/** Maximum open angle (radians). ~100° produces a natural open look. */
 const MAX_OPEN_ANGLE = Math.PI * 0.55;
 
 
@@ -101,8 +102,13 @@ export function animateSelect(group, onComplete) {
         ease: 'power2.out',
     }, '<');
 
-    /* Stage 2: Center — move to display position, rotate to face camera.
-     * rotation.y = 0: local Z faces camera. Pages face +Z = toward viewer. */
+    /* Stage 2: Center — move to display position.
+     * Small Y rotation so pages face nearly straight at camera, with just
+     * enough angle to show depth (spine edge, cover thickness).
+     * PI/16 ≈ 11° gives subtle 3/4-view without hiding page content.
+     * X tilt: slight downward (-11°) to show the top edge naturally. */
+    const CENTER_Y_ROT = Math.PI / 16;
+    const CENTER_X_ROT = -Math.PI / 16;
     tl.to(group.position, {
         x: CENTER_POSITION.x,
         y: CENTER_POSITION.y,
@@ -112,8 +118,8 @@ export function animateSelect(group, onComplete) {
     });
 
     tl.to(group.rotation, {
-        x: 0,
-        y: 0,
+        x: CENTER_X_ROT,
+        y: CENTER_Y_ROT,
         z: 0,
         duration: CENTER_DURATION,
         ease: 'power3.inOut',
