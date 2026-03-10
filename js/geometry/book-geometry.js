@@ -133,12 +133,12 @@ function hermiteDeriv(p0, p1, t0, t1, t) {
  * Creates a spine strip geometry using a Hermite spline that smoothly
  * flattens as the book opens.
  *
- * When closed: the spline approximates a semicircle (bulging toward +X).
+ * When closed: the spline approximates a semicircle (bulging toward -X).
  * When fully open (PI): the spline flattens to nearly straight.
  *
- * The tangent at the back hinge is fixed (+X). The tangent at the front
- * hinge rotates with the front cover (-openAngle around Y), causing the
- * spine to naturally flatten as the book opens wider.
+ * The tangent at the back hinge points toward -X. The tangent at the front
+ * hinge rotates with the front cover, causing the spine to naturally
+ * flatten as the book opens wider.
  *
  * Endpoints are always at (0, y, ±spineRadius) — guaranteed.
  *
@@ -163,14 +163,15 @@ function createSpineGeometry(spineRadius, height, thickness, openAngle, arcSegs 
     const p0x = 0, p0z = -spineRadius;
     const p1x = 0, p1z = spineRadius;
 
-    /* Back hinge tangent: always +X (back cover is fixed) */
-    const t0x = m, t0z = 0;
+    /* Spine bulges toward -X (which becomes +Z world after PI/2 shelf rotation,
+     * i.e., toward the camera). Back hinge tangent: -X direction. */
+    const t0x = -m, t0z = 0;
 
-    /* Front hinge tangent: rotates with the front cover.
-     * Original tangent direction is (-1, 0) in XZ. After rotating by
-     * -openAngle around Y: (-cos(α), -sin(α)). */
-    const t1x = -Math.cos(openAngle) * m;
-    const t1z = -Math.sin(openAngle) * m;
+    /* Front hinge tangent: when closed, points toward +X. As cover opens
+     * by angle α, rotates with the front cover direction.
+     * Closed: (+1, 0). Open α: (cos(α), sin(α)). */
+    const t1x = Math.cos(openAngle) * m;
+    const t1z = Math.sin(openAngle) * m;
 
     const vertCount = (arcSegs + 1) * (heightSegs + 1) * 2;
     const positions = new Float32Array(vertCount * 3);
@@ -199,6 +200,8 @@ function createSpineGeometry(spineRadius, height, thickness, openAngle, arcSegs 
                 const dz = hermiteDeriv(p0z, p1z, t0z, t1z, u);
 
                 /* Normal = perpendicular to tangent in XZ plane.
+                 * Spine bulges toward -X; outward normal points toward +X
+                 * (away from center of curvature).
                  * Tangent (dx, dz) → outward normal (dz, -dx) — rotated 90° CW.
                  * Normalize it. */
                 const nLen = Math.sqrt(dz * dz + dx * dx) || 1;
