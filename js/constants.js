@@ -35,6 +35,13 @@ export const PAGE_LINE_COUNT = 40;
 export const PAGE_LINE_COLOR = '#f5f0e0';
 export const PAGE_LINE_SHADOW_COLOR = '#d4cbb8';
 
+// --- Page Fan (individually curved pages replacing rigid page blocks) ---
+export const PAGE_FAN_COUNT = 20;               // pages per side
+export const PAGE_FAN_WIDTH_SEGS = 10;           // width subdivisions per page strip
+export const PAGE_FAN_CURVE_POWER = 2;           // quadratic curve falloff (steep near spine, flat at fore-edge)
+export const PAGE_FAN_FULL_ANGLE = Math.PI / 4;  // openAngle at which fan fully deploys
+export const PAGE_FAN_MAX_EXIT_ANGLE = Math.PI / 6; // max curve for innermost page (30°)
+
 // --- Camera ---
 export const CAMERA_FOV = 45;
 export const CAMERA_NEAR = 0.01;

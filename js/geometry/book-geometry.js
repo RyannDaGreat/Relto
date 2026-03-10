@@ -7,20 +7,18 @@
  *     ├── spine (deformable curved strip — the ONLY deforming mesh)
  *     ├── backHalf (Group — fixed, no rotation)
  *     │   ├── backCover (Mesh — flat board)
- *     │   ├── rightPages (Mesh — rigid page block)
- *     │   └── interiorRight (Mesh — flat page plane, hidden when closed)
+ *     │   └── rightFan (Mesh — page fan with curved strips, materials: [interiorRightMat, paperMat])
  *     └── frontHalf (Group — ROTATES around Y at spine edge)
  *         ├── frontCover (Mesh — flat board)
- *         ├── leftPages (Mesh — rigid page block)
- *         └── interiorLeft (Mesh — flat page plane, hidden when closed)
+ *         └── leftFan (Mesh — page fan with curved strips, materials: [interiorLeftMat, paperMat])
  *
  * When opening:
- *   1. frontHalf.rotation.y = -openAngle (swings cover + pages + interior together)
+ *   1. frontHalf.rotation.y = -openAngle (swings cover + left fan together)
  *   2. spine geometry is rebuilt to smoothly connect the two halves
- *   3. That's it. No vertex deformation on covers or pages.
+ *   3. Both page fans are updated: pages curve from flat (closed) to wing-shaped (open)
  *
- * The spine is the only mesh that deforms. Everything else is rigid,
- * parented correctly so it moves naturally.
+ * The spine rebuilds each frame. The page fans update vertex positions in-place.
+ * Covers are rigid, parented correctly so they move naturally.
  *
  * Coordinate system (closed, looking from front):
  *   X: spine (x=0) toward fore-edge (+X)
@@ -31,10 +29,11 @@
 import * as THREE from 'three';
 import {
     BOOK_COVER_THICKNESS, BOOK_PAGE_INSET,
-    BOOK_COVER_OVERHANG, PAGE_LINE_COUNT,
-    PAPER_ROUGHNESS, PAPER_METALNESS,
+    BOOK_COVER_OVERHANG,
+    PAPER_COLOR, PAPER_ROUGHNESS, PAPER_METALNESS,
     LEATHER_ROUGHNESS, LEATHER_METALNESS,
 } from '../constants.js';
+import { createPageFanGeometry, updatePageFanPositions } from './page-fan.js';
 
 
 /* ===== GENERAL UTILITIES ===== */
@@ -252,91 +251,6 @@ function createSpineGeometry(spineRadius, height, thickness, openAngle, arcSegs 
 }
 
 
-/* ===== PAGE EDGE NORMAL MAP ===== */
-
-
-/**
- * Near-pure function, specific. (Creates canvas)
- * Normal map showing horizontal page line ridges for edge faces only.
- *
- * @param {number} [width=256]
- * @param {number} [height=512]
- * @param {number} [lineCount=PAGE_LINE_COUNT]
- * @returns {HTMLCanvasElement}
- *
- * @example
- * // createPageEdgeNormalMap() → canvas with horizontal ridges
- */
-function createPageEdgeNormalMap(width = 256, height = 512, lineCount = PAGE_LINE_COUNT) {
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-
-    ctx.fillStyle = 'rgb(128, 128, 255)';
-    ctx.fillRect(0, 0, width, height);
-
-    const spacing = height / lineCount;
-    const STRENGTH = 30;
-
-    for (let i = 0; i < lineCount; i++) {
-        const y = Math.floor(i * spacing);
-        const h = Math.max(1, Math.floor(spacing * 0.3));
-        ctx.fillStyle = `rgb(128, ${128 + STRENGTH}, 255)`;
-        ctx.fillRect(0, y, width, Math.ceil(h / 2));
-        ctx.fillStyle = `rgb(128, ${128 - STRENGTH}, 255)`;
-        ctx.fillRect(0, y + Math.ceil(h / 2), width, Math.floor(h / 2));
-    }
-    return canvas;
-}
-
-
-/* ===== PAGE BLOCK MATERIALS ===== */
-
-
-/** @type {THREE.Material[]|null} Cached multi-material array for page blocks */
-let _pageMultiMat = null;
-
-/**
- * Query, specific.
- * Returns the shared multi-material for page blocks.
- * Smooth cream on face surfaces (groups 4,5), page line ridges on edges (groups 0,2,3).
- *
- * @returns {THREE.Material[]}
- */
-function getPageMultiMaterial() {
-    if (_pageMultiMat) return _pageMultiMat;
-
-    const edgeNormalTex = new THREE.CanvasTexture(createPageEdgeNormalMap());
-    edgeNormalTex.wrapS = THREE.RepeatWrapping;
-    edgeNormalTex.wrapT = THREE.RepeatWrapping;
-
-    const faceMat = new THREE.MeshStandardMaterial({
-        color: 0xf5efe6,
-        roughness: PAPER_ROUGHNESS,
-        metalness: PAPER_METALNESS,
-    });
-    const edgeMat = new THREE.MeshStandardMaterial({
-        color: 0xf5efe6,
-        roughness: PAPER_ROUGHNESS,
-        metalness: PAPER_METALNESS,
-        normalMap: edgeNormalTex,
-        normalScale: new THREE.Vector2(0.5, 0.5),
-    });
-
-    /* BoxGeometry groups: 0=+X, 1=-X, 2=+Y, 3=-Y, 4=+Z, 5=-Z */
-    _pageMultiMat = [
-        edgeMat,  /* 0: +X fore-edge — page lines */
-        faceMat,  /* 1: -X spine edge — smooth */
-        edgeMat,  /* 2: +Y top — page lines */
-        edgeMat,  /* 3: -Y bottom — page lines */
-        faceMat,  /* 4: +Z front face — smooth cream */
-        faceMat,  /* 5: -Z back face — smooth cream */
-    ];
-    return _pageMultiMat;
-}
-
-
 /* ===== BOOK ASSEMBLY ===== */
 
 
@@ -399,35 +313,39 @@ export function buildBook(config, coverMaterial = null) {
     backCover.receiveShadow = true;
     backHalf.add(backCover);
 
-    /* Right page block: rigid, sits against back cover */
+    /* Page dimensions */
     const pageWidth = coverWidth - BOOK_COVER_OVERHANG - BOOK_PAGE_INSET;
     const pageHeight = bookHeight - BOOK_COVER_OVERHANG * 2;
-    const rightGeom = new THREE.BoxGeometry(pageWidth, pageHeight, pageThickness / 2, 1, PAGE_LINE_COUNT, 1);
-    rightGeom.translate(BOOK_PAGE_INSET + pageWidth / 2, 0, 0);
-    const rightPages = new THREE.Mesh(rightGeom, getPageMultiMaterial());
-    rightPages.name = 'rightPages';
-    rightPages.position.z = -pageThickness / 4;
-    rightPages.castShadow = true;
-    backHalf.add(rightPages);
+    const pageThicknessHalf = pageThickness / 2;
 
-    /* Interior pages (visible when open).
-     * Both are in backHalf so they always face the camera (+Z).
-     * Right page: at positive X (over the right page block) — linking panel.
-     * Left page: at negative X (revealed when frontHalf swings away) — D'ni text. */
-    const intW = BOOK_WIDTH * 0.88;
-    const intH = bookHeight * 0.88;
-    const fallbackMat = new THREE.MeshStandardMaterial({
-        color: 0xf5efe6, roughness: 0.9, metalness: 0.0, side: THREE.DoubleSide,
+    /* Shared paper material for page fan bulk (material group 1) */
+    const paperMat = new THREE.MeshStandardMaterial({
+        color: PAPER_COLOR,
+        roughness: PAPER_ROUGHNESS,
+        metalness: PAPER_METALNESS,
     });
 
-    const interiorRight = new THREE.Mesh(
-        new THREE.PlaneGeometry(intW, intH),
-        config._rightPageMat || fallbackMat,
+    /* Interior page material fallback */
+    const fallbackMat = new THREE.MeshStandardMaterial({
+        color: 0xf5efe6, roughness: 0.9, metalness: 0.0,
+    });
+
+    /* Right fan: replaces rightPages box + interiorRight plane.
+     * Page 0 (innermost) at z=0, page N-1 (outermost) at z=-pageThicknessHalf.
+     * Material group 0 = interior right texture (page 0 outward face).
+     * Material group 1 = cream paper (everything else). */
+    const rightFanResult = createPageFanGeometry(
+        pageWidth, pageHeight,
+        0,                      /* startZ: innermost page at z=0 */
+        -pageThicknessHalf,     /* endZ: outermost page against back cover */
     );
-    interiorRight.name = 'interiorRight';
-    interiorRight.visible = false;
-    interiorRight.position.set(BOOK_PAGE_INSET + intW / 2, 0, 0.001);
-    backHalf.add(interiorRight);
+    const rightFan = new THREE.Mesh(
+        rightFanResult.geometry,
+        [config._rightPageMat || fallbackMat, paperMat],
+    );
+    rightFan.name = 'rightFan';
+    rightFan.castShadow = true;
+    backHalf.add(rightFan);
 
     /* --- Front Half (rotates around spine hinge) --- */
     /* The pivot is positioned at the spine edge: x=0, z=+spineRadius.
@@ -449,27 +367,21 @@ export function buildBook(config, coverMaterial = null) {
     frontCover.receiveShadow = true;
     frontHalf.add(frontCover);
 
-    /* Left page block: rigid, sits against front cover */
-    const leftGeom = new THREE.BoxGeometry(pageWidth, pageHeight, pageThickness / 2, 1, PAGE_LINE_COUNT, 1);
-    leftGeom.translate(BOOK_PAGE_INSET + pageWidth / 2, 0, 0);
-    const leftPages = new THREE.Mesh(leftGeom, getPageMultiMaterial());
-    leftPages.name = 'leftPages';
-    /* In frontHalf local: sits at z = -(BOOK_COVER_THICKNESS + pageThickness/4) from pivot */
-    leftPages.position.z = -BOOK_COVER_THICKNESS - pageThickness / 4;
-    leftPages.castShadow = true;
-    frontHalf.add(leftPages);
-
-    /* Interior left page: positioned at NEGATIVE X (left of spine).
-     * When the frontHalf swings open, this area is revealed to the viewer.
-     * Stays in backHalf so it always faces the camera. */
-    const interiorLeft = new THREE.Mesh(
-        new THREE.PlaneGeometry(intW, intH),
-        config._leftPageMat || fallbackMat,
+    /* Left fan: replaces leftPages box + interiorLeft plane.
+     * In frontHalf local space, pages sit between the cover and spine.
+     * Page 0 (innermost) at z=-COVER_THICKNESS, page N-1 (outermost) deeper. */
+    const leftFanResult = createPageFanGeometry(
+        pageWidth, pageHeight,
+        -BOOK_COVER_THICKNESS,                          /* startZ: innermost */
+        -(BOOK_COVER_THICKNESS + pageThicknessHalf),    /* endZ: outermost, against cover */
     );
-    interiorLeft.name = 'interiorLeft';
-    interiorLeft.visible = false;
-    interiorLeft.position.set(-(BOOK_PAGE_INSET + intW / 2), 0, 0.003);
-    backHalf.add(interiorLeft);
+    const leftFan = new THREE.Mesh(
+        leftFanResult.geometry,
+        [config._leftPageMat || fallbackMat, paperMat],
+    );
+    leftFan.name = 'leftFan';
+    leftFan.castShadow = true;
+    frontHalf.add(leftFan);
 
     /* --- Assemble --- */
     const group = new THREE.Group();
@@ -488,10 +400,10 @@ export function buildBook(config, coverMaterial = null) {
         frontHalf,
         backCover,
         frontCover,
-        rightPages,
-        leftPages,
-        interiorRight,
-        interiorLeft,
+        rightFan,
+        leftFan,
+        rightFanConfig: rightFanResult.config,
+        leftFanConfig: leftFanResult.config,
         restPosition: null,
         restRotation: null,
     };
@@ -502,13 +414,13 @@ export function buildBook(config, coverMaterial = null) {
 
 /**
  * Command, specific.
- * Sets the book to a given open angle by rotating the front half
- * and rebuilding the spine curve.
+ * Sets the book to a given open angle by rotating the front half,
+ * rebuilding the spine curve, and updating page fan positions.
  *
  * This is the ONLY function needed for the open/close animation.
  * The parent-child hierarchy handles everything else.
  *
- * Mutates: frontHalf rotation, spine geometry, interior visibility.
+ * Mutates: frontHalf rotation, spine geometry, page fan vertex positions.
  *
  * @param {THREE.Group} bookGroup - Book group from buildBook()
  * @param {number} openAngle - 0 = closed, PI = fully open flat
@@ -516,7 +428,7 @@ export function buildBook(config, coverMaterial = null) {
 export function setBookOpenAngle(bookGroup, openAngle) {
     const ud = bookGroup.userData;
 
-    /* 1. Rotate front half (cover + pages + interior all move together) */
+    /* 1. Rotate front half (cover + left fan move together) */
     ud.frontHalf.rotation.y = -openAngle;
 
     /* 2. Rebuild spine to smoothly connect the two halves */
@@ -526,8 +438,7 @@ export function setBookOpenAngle(bookGroup, openAngle) {
     ud.spine.geometry.dispose();
     ud.spine.geometry = newGeom;
 
-    /* 3. Show/hide interior pages */
-    const show = openAngle > 0.3;
-    ud.interiorRight.visible = show;
-    ud.interiorLeft.visible = show;
+    /* 3. Update page fan curves — pages go from flat (closed) to wing-shaped (open) */
+    updatePageFanPositions(ud.rightFan.geometry, openAngle, ud.rightFanConfig);
+    updatePageFanPositions(ud.leftFan.geometry, openAngle, ud.leftFanConfig);
 }
