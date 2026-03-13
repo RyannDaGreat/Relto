@@ -7,15 +7,15 @@
  *     ├── spine (deformable curved strip — the ONLY deforming mesh)
  *     ├── backHalf (Group — fixed, no rotation)
  *     │   ├── backCover (Mesh — flat board)
- *     │   └── rightFan (Mesh — page fan with curved strips, materials: [interiorRightMat, paperMat])
+ *     │   └── rightFan (Mesh — spine-attached page fan, materials: [interiorRightMat, paperMat])
+ *     ├── leftFan (Mesh — spine-attached page fan, positions computed in bookGroup coords)
  *     └── frontHalf (Group — ROTATES around Y at spine edge)
- *         ├── frontCover (Mesh — flat board)
- *         └── leftFan (Mesh — page fan with curved strips, materials: [interiorLeftMat, paperMat])
+ *         └── frontCover (Mesh — flat board)
  *
  * When opening:
- *   1. frontHalf.rotation.y = -openAngle (swings cover + left fan together)
+ *   1. frontHalf.rotation.y = -openAngle (swings front cover)
  *   2. spine geometry is rebuilt to smoothly connect the two halves
- *   3. Both page fans are updated: pages curve from flat (closed) to wing-shaped (open)
+ *   3. Both page fans update vertex positions: spine-attached with closed→open blend
  *
  * The spine rebuilds each frame. The page fans update vertex positions in-place.
  * Covers are rigid, parented correctly so they move naturally.
@@ -154,9 +154,11 @@ function hermiteDeriv(p0, p1, t0, t1, t) {
  * // createSpineGeometry(0.03, 0.28, 0.003, PI) → nearly flat spine
  */
 function createSpineGeometry(spineRadius, height, thickness, openAngle, arcSegs = 12, heightSegs = 4) {
-    /* Tangent magnitude: 4*r gives best semicircle approximation for a single
-     * Hermite segment spanning the full half-circle. */
-    const m = 4 * spineRadius;
+    /* Tangent magnitude scales with cos(openAngle/2):
+     * At openAngle=0: m=4r (semicircle approximation).
+     * At openAngle=π: m=0 (straight line — spine is flat).
+     * This eliminates the S-curve zigzag at wide angles. */
+    const m = 4 * spineRadius * Math.cos(openAngle / 2);
 
     /* Hermite endpoints in the XZ plane (Y is height, handled separately) */
     const p0x = 0, p0z = -spineRadius;
@@ -258,9 +260,9 @@ function createSpineGeometry(spineRadius, height, thickness, openAngle, arcSegs 
  * Command, specific.
  * Builds a complete book with proper parent-child hierarchy.
  *
- * The frontHalf group is the "armature" — rotating it swings the front cover,
- * left page block, and left interior page all together. Nothing deforms
- * except the spine strip.
+ * The frontHalf group swings the front cover. Left fan is a direct child of
+ * bookGroup — its positions are computed in bookGroup coords each frame.
+ * Only the spine strip deforms; page fan vertices are updated in-place.
  *
  * Mutates: creates Three.js scene graph objects.
  *
@@ -340,9 +342,10 @@ export function buildBook(config, coverMaterial = null) {
      * curveSign = +1: right fan curves toward +Z (upward from back cover). */
     const rightFanResult = createPageFanGeometry(
         pageWidth, pageHeight,
-        0,                      /* startZ: innermost page at z=0 */
-        -pageThicknessHalf,     /* endZ: outermost page against back cover */
-        +1,                     /* curveSign: curves toward +Z */
+        0,                      /* flatStartZ: innermost page at z=0 */
+        -pageThicknessHalf,     /* flatEndZ: outermost page against back cover */
+        +1,                     /* curveSign: right fan */
+        spineRadius,
     );
     const rightFan = new THREE.Mesh(
         rightFanResult.geometry,
@@ -372,15 +375,16 @@ export function buildBook(config, coverMaterial = null) {
     frontCover.receiveShadow = true;
     frontHalf.add(frontCover);
 
-    /* Left fan: pages in frontHalf local space, curve toward -Z (toward book center).
-     * In frontHalf local space, -Z rotates to +Z world when open.
-     * Page 0 (innermost) at z=-COVER_THICKNESS, page N-1 (outermost) deeper.
-     * curveSign = -1: left fan curves toward -Z in local space (upward when book is open). */
+    /* Left fan: direct child of bookGroup (NOT frontHalf).
+     * Positions computed in bookGroup coords by updatePageFanPositions().
+     * Flat state tracks frontHalf rotation via openAngle rotation transform.
+     * flatStartZ/flatEndZ: where pages sit when closed, in bookGroup coords. */
     const leftFanResult = createPageFanGeometry(
         pageWidth, pageHeight,
-        -BOOK_COVER_THICKNESS,                          /* startZ: innermost */
-        -(BOOK_COVER_THICKNESS + pageThicknessHalf),    /* endZ: outermost, against cover */
-        -1,                                             /* curveSign: curves toward -Z local */
+        spineRadius - BOOK_COVER_THICKNESS,                     /* flatStartZ: innermost (bookGroup coords) */
+        spineRadius - BOOK_COVER_THICKNESS - pageThicknessHalf, /* flatEndZ: outermost (bookGroup coords) */
+        -1,                                                     /* curveSign: left fan */
+        spineRadius,
     );
     const leftFan = new THREE.Mesh(
         leftFanResult.geometry,
@@ -388,13 +392,13 @@ export function buildBook(config, coverMaterial = null) {
     );
     leftFan.name = 'leftFan';
     leftFan.castShadow = true;
-    frontHalf.add(leftFan);
 
     /* --- Assemble --- */
     const group = new THREE.Group();
     group.name = `book_${config.id}`;
     group.add(spine);
     group.add(backHalf);
+    group.add(leftFan);
     group.add(frontHalf);
 
     group.userData = {
@@ -435,7 +439,7 @@ export function buildBook(config, coverMaterial = null) {
 export function setBookOpenAngle(bookGroup, openAngle) {
     const ud = bookGroup.userData;
 
-    /* 1. Rotate front half (cover + left fan move together) */
+    /* 1. Rotate front cover (leftFan positions handled by updatePageFanPositions) */
     ud.frontHalf.rotation.y = -openAngle;
 
     /* 2. Rebuild spine to smoothly connect the two halves */

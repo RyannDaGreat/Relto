@@ -15,7 +15,8 @@ The name "Relto" comes from the player's personal hub Age in Uru — a small flo
 - **Age**: In Myst terminology, a world/dimension accessible through a linking book. Each project is an "Age."
 - **PBR**: Physically-Based Rendering — material system using albedo, normal, roughness, and AO maps for realistic surfaces.
 - **Spine**: The bound left edge of a book visible when shelved. Must be slightly rounded (not flat) and show the book's title.
-- **Page block**: The stack of pages visible from the top/bottom/right edges when a book is closed. Must show individual page lines.
+- **Page fan**: A single BufferGeometry containing N page strips that fan out from the spine when open. Each page attaches to the spine surface and follows a sqrt(t)·e^(-t) curve profile. Two fans per book (right and left).
+- **Page block**: (LEGACY TERM) The old rigid box geometry for pages. Replaced by page fans.
 - **Dump**: A self-contained, portable project directory in ~/CleanCode/Dumps/. This project IS a dump.
 - **Sub-dump**: A git-tracked subdirectory that may later be extracted as its own dump (e.g., ultra-fast-image-gen).
 - **Bulldog Critic mode**: Infinite refinement mode — keep iterating on visual quality, never settle, use VLM to critique and improve.
@@ -60,16 +61,15 @@ Relto/
 │   ├── textures.js              # PBR texture loading + Canvas2D hue-shifting for leather variants
 │   ├── interaction.js           # Raycaster + state machine (hover/click/extract/center/open/close/return)
 │   ├── animation.js             # GSAP animation pipeline (all book transition stages)
+│   ├── interior-pages.js        # Procedural Canvas2D interior page textures (parchment, D'ni, linking panel)
 │   ├── geometry/
 │   │   ├── book-geometry.js     # [ACTIVE] Book assembly + Hermite spine + setBookOpenAngle
-│   │   ├── page-fan.js          # [ACTIVE] Offset curve page fan (create + update per frame)
+│   │   ├── page-fan.js          # [ACTIVE] Spine-attached page fan (create + update per frame)
 │   │   ├── cover-shell.js       # [UNUSED] Alternative cover shell with morph targets
 │   │   ├── cover.js             # [UNUSED] Book cover geometry (beveled ExtrudeGeometry)
 │   │   ├── page-block.js        # [UNUSED] Rigid page block geometry
 │   │   ├── spine.js             # [UNUSED] Alternative spine with morph targets
 │   │   └── book-assembly.js     # [UNUSED] Alternative assembly approach
-│   ├── linking-panel.js         # [NOT YET CREATED] Open book interior: parchment, D'ni glyphs, preview
-│   ├── dni-glyphs.js            # [NOT YET CREATED] Procedural D'ni-inspired symbol generator
 │   ├── audio.js                 # [NOT YET CREATED] Web Audio API sound manager
 │   └── effects.js               # [NOT YET CREATED] Linking transition: bloom, ripple, DoF, fade
 ├── assets/
@@ -79,6 +79,7 @@ Relto/
 │   │   └── paper/               # ambientCG Paper006 1K PBR (Color, NormalGL, Roughness)
 │   └── reference/               # Reference images (Relto bookshelf, linking books)
 ├── tools/
+│   ├── multiview_test.js        # Puppeteer: multi-viewpoint screenshots at various open angles
 │   ├── page_fan_test.js         # Puppeteer: page fan interaction test (programmatic open/close)
 │   ├── close_up_test.js         # Puppeteer: close-up screenshots of open book
 │   ├── interaction_test.js      # Puppeteer: automated interaction flow testing
@@ -88,21 +89,29 @@ Relto/
 
 ## Current Status
 
-**Tasks completed**: #1 (scaffold), #2 (bookshelf geometry), #3 (book geometry), #4 (CC0 PBR textures downloaded), #5 (texture variant pipeline), #6 (books-manager), #7 (interaction system), #8 (GSAP animations), #9 (interior pages), #17 (interior textures), page fan geometry.
+**Tasks completed**: #1 (scaffold), #2 (bookshelf geometry), #3 (book geometry), #4 (CC0 PBR textures downloaded), #5 (texture variant pipeline), #6 (books-manager), #7 (interaction system), #8 (GSAP animations), #9 (interior pages), #17 (interior textures), spine-attached page fan, spine tangent magnitude fix, multi-viewpoint testing.
 
 **What is working now:**
-- PBR textures are wired in and rendering: wood bookshelf with grain, leather books with hue-shifted per-book colors
-- Full animation pipeline: hover slide → extract perpendicular → center → open → close → return → insert
-- Interaction state machine with raycaster: hover detection, click-to-extract, escape/click-outside to close
+- PBR textures: wood bookshelf with grain, leather books with hue-shifted per-book colors
+- Full animation pipeline: hover slide → extract → center → open → close → return → insert
+- Interaction state machine: hover detection, click-to-extract, escape/click-outside to close
 - 16 books placed on shelf from books.json with unique hue-shifted leather materials
-- **Page fan geometry**: offset curve model with individually curved page strips (replaces rigid page blocks)
+- **Spine**: Hermite cubic spline with `m = 4r·cos(α/2)` tangent scaling, rebuilt each frame
+  - No zigzag at wide angles, smooth semicircle→straight line transition
+- **Page fan geometry**: Spine-attached model with closed→open blend
+  - Each page attaches to a specific point ON the spine Hermite curve
+  - Pages exit perpendicular to spine tangent, follow sqrt(t)·e^(-t) curve profile
+  - Smooth blend: flat stack (closed) → spine-attached with displacement (open)
+  - 20 pages × 20 width segments per side, per-frame vertex update
+  - Both fans are direct children of bookGroup (not in frontHalf)
 - Interior page textures visible on innermost page when open (linking panel + D'ni text)
-- Spine: Hermite cubic spline, rebuilt each frame during animation
+- Multi-viewpoint Puppeteer testing (front, side, top, 3/4, angle progression)
 
 **Known Issues (active):**
-- Wood texture tiles too many times (5x across shelf width) — need larger scale or 4K textures
+- Wood texture tiles too many times across shelf width — need larger scale or 4K textures
 - Book leather is too dark and monotonous — needs brightness adjustment, patterns, embossing
 - Left interior page (D'ni text) hidden behind swung cover — only right page visible
+- Page fan bottom edges show jagged silhouette when viewed edge-on from the side (cosmetic)
 
 ## Book Geometry Requirements (CRITICAL — NOT CUBES — DEFORMABLE MESH)
 
@@ -153,94 +162,132 @@ Back cover leather (~1mm) | Board (~2.5mm) | Endpaper | [pages] | Endpaper | Boa
 - French groove compresses/bends as board rotates
 - Covering material creases along groove line
 
-### Geometry Approach: Unified Cover Shell + Separate Internals
+### Geometry Approach: Separate Spine + Covers + Page Fans
 
-The critical insight from bookbinding research: the leather covering is ONE continuous surface wrapping back cover → spine → front cover. The geometry must reflect this.
+**ACTUAL IMPLEMENTATION** (not the originally-planned unified shell — that was abandoned for simplicity):
 
-**Approach: Single continuous BufferGeometry for the cover shell**
+The book is built from separate meshes in a parent-child hierarchy. The spine is the only deforming mesh — it's rebuilt each frame as a Hermite spline strip. Covers are rigid BoxGeometry boards, one fixed (back) and one rotating (front). Page fans are BufferGeometry with per-frame vertex updates.
 
-The cover shell is built as one mesh: a U-shaped cross-section (back board + spine curve + front board) extruded along the height axis. This ensures:
-- Seamless UV mapping across spine and covers (no seams to misalign)
-- Correct normal interpolation across the spine curve
-- Single draw call for the entire cover
-- Deformation affects the entire shell naturally
+**Why separate meshes instead of unified shell:**
+- Simpler to implement and debug — each part can be inspected independently
+- Spine deformation via geometry rebuild is more robust than morph targets for this use case
+- Page fans need independent vertex control (spine-attached model)
+- Draw call count is low enough (5 meshes per book, 2 material groups per fan)
 
-**Cross-section profile (in X-Z plane, looking from top):**
-```
-    Front cover (flat board)
-    ┌──────────────────────┐
-    │                      │  ← bevel on front edge
-    │                      │
-    └──┐               ┌──┘
-       │   Spine       │     ← French groove (slight valley)
-       │   (curved)    │
-    ┌──┘               └──┐
-    │                      │
-    │                      │  ← bevel on back edge
-    └──────────────────────┘
-    Back cover (flat board)
-```
-
-This profile is:
-1. A flat segment (back cover) with beveled leading edge
-2. A small groove (French groove / hinge joint) — slight valley
-3. A curved segment (spine) — half-cylinder when closed
-4. Another small groove (French groove)
-5. A flat segment (front cover) with beveled leading edge
-
-The profile is extruded along Y (height) with the cover material thickness (~3-4mm total including board).
-
-**For animation (opening):** The mesh uses morph targets:
-- `morphTarget[0]` = fully closed (U-shape with round spine)
-- `morphTarget[1]` = fully open (flat, spine inverted to V)
-- The front cover portion of the vertices swings open, the spine portion flattens/inverts, the back cover stays put
+**NOTE**: The "Unified Cover Shell" with morph targets described in earlier planning was never implemented.
+The cover-shell.js, cover.js, spine.js, page-block.js, book-assembly.js files in js/geometry/ are UNUSED
+legacy attempts from earlier iterations. The ACTIVE files are book-geometry.js and page-fan.js.
 
 **Mesh components (5 meshes per book):**
 
 ```
 bookGroup
   ├── spine (Mesh — Hermite spline strip, rebuilt each frame)
-  ├── backHalf (Group — fixed, no rotation)
+  ├── backHalf (Group — fixed, no rotation, identity transform)
   │   ├── backCover (Mesh — flat board BoxGeometry)
-  │   └── rightFan (Mesh — page fan, materials: [interiorRightMat, paperMat])
+  │   └── rightFan (Mesh — spine-attached page fan, materials: [interiorRightMat, paperMat])
+  ├── leftFan (Mesh — spine-attached page fan, materials: [interiorLeftMat, paperMat])
   └── frontHalf (Group — ROTATES around Y at spine edge)
-      ├── frontCover (Mesh — flat board BoxGeometry)
-      └── leftFan (Mesh — page fan, materials: [interiorLeftMat, paperMat])
+      └── frontCover (Mesh — flat board BoxGeometry)
 ```
+
+leftFan is a direct child of bookGroup (not frontHalf) because its vertex positions are
+computed in bookGroup coords by updatePageFanPositions(). rightFan is in backHalf, which
+has identity transform (backHalf coords = bookGroup coords) so this works the same way.
+The frontHalf only rotates the front cover; page fan positions are driven by the spine.
 
 1. **Spine** — Hermite cubic spline strip (the ONLY deforming mesh)
    - Rebuilt each frame with current openAngle
-   - When closed: semicircle bulging toward -X. When open: flattens.
+   - When closed: semicircle bulging toward -X. When open: flattens to straight line.
+   - **Tangent magnitude**: m = 4 × spineRadius × cos(openAngle / 2)
+     - At openAngle=0: m=4r (semicircle approximation). At openAngle=π: m=0 (straight line).
+     - This eliminates the zigzag that occurred with constant m=4r at wide angles.
+     - The cos(α/2) scaling smoothly interpolates between semicircle and straight line.
    - Material: PBR leather (shared with covers)
 
 2. **Back Cover / Front Cover** — flat BoxGeometry boards
    - Back cover fixed in backHalf. Front cover in frontHalf (rotates with it).
    - Material: PBR leather
 
-3. **Right Fan / Left Fan** — page fan BufferGeometry (offset curve model)
-   - Each fan: 20 page strips × 10 width segments × 2 faces × 2 height rows = 880 vertices
-   - Pages start at x=0 (spine edge) — no gap between spine and pages
+3. **Right Fan / Left Fan** — page fan BufferGeometry (spine-attached model)
+   - Each fan: 20 page strips × 20 width segments × 2 faces × 2 height rows = 3360 vertices
+   - Pages attach to specific points ON the spine Hermite curve
    - 2 material groups per fan:
      - Group 0: page 0 outward face (interior texture — linking panel or D'ni text)
      - Group 1: everything else (cream paper)
-   - Offset curve model: innermost page (page 0) has max curvature, each subsequent page
-     is an offset curve at increasing distance, naturally less curved
-   - Right fan: curveSign=+1 (curves toward +Z). Left fan: curveSign=-1 (curves toward -Z local)
    - Vertex positions updated in-place each frame (no geometry recreation)
    - When closed: all pages flat and stacked (solid block). When open: wing-shaped fan.
 
+### Page Fan Equations (CRITICAL — DO NOT LOSE)
+
+The page displacement profile is `sqrt(t) · e^(-t)` (steep rise near spine, exponential
+decay toward fore-edge). This profile determines how much each page curves away from
+its exit line at each point along its width.
+
+**Base curve profile:**
+```
+displacement(t) = A_i × sqrt(t) × e^(-t)
+```
+where `t ∈ [0, T_MAX]` is the parameter along the page width, and `A_i` is per-page amplitude.
+
+**Derivative (for normal computation):**
+```
+d/dt[sqrt(t) × e^(-t)] = e^(-t) × (1 - 2t) / (2×sqrt(t))
+```
+
+**Key properties:**
+- At t=0: displacement=0 (page starts on spine), derivative→∞ (perpendicular exit)
+- Peak displacement at t=0.25 (quarter of the way along the page)
+- Exponential decay ensures pages are flat at the fore-edge
+- Per-page amplitude A_i = A_max × (1 - pageFrac) — inner pages curve most
+
+**Historical note**: An earlier version used general offset curves (offsetting the base
+curve by distance D for each page). That model was abandoned because it didn't attach
+pages to the spine surface. The offset curve equations are preserved in concerns.md
+for reference.
+
+**Implementation status: Spine-attached model with closed→open blend (IMPLEMENTED)**
+
+Pages attach directly to the spine Hermite curve. Each page starts at a specific
+point ON the spine surface, exits perpendicular to the spine tangent, and follows
+the sqrt(t)·e^(-t) curve profile.
+
+**Architecture:**
+- Both fans (rightFan, leftFan) are direct children of bookGroup (NOT in frontHalf)
+- This allows computing all page positions in bookGroup coordinates from spine geometry
+- The frontHalf only contains the front cover (which rotates); pages are computed from spine
+
+**Spine attachment:**
+- Right fan: spine parameter t from 0.5 (midpoint, innermost) to HINGE_MARGIN (near back hinge, outermost)
+- Left fan: spine parameter t from 0.5 (midpoint, innermost) to 1-HINGE_MARGIN (near front hinge, outermost)
+- At each t_i: attachment point = hermite(t_i), exit direction = CW perpendicular to tangent
+
+**Per-page curve:**
+1. Exit direction from spine: ex, ez = (tz, -tx) / |tangent| (CW perpendicular)
+2. Displacement perpendicular to exit: right fan → CCW rotation (toward +Z), left fan → CW rotation (toward -Z)
+3. Amplitude: A_i = A_max × (1 - pageFrac), where A_max = AMPLITUDE × blend
+4. Position: (ax + xAlong × ex + zDisp × dispX, az + xAlong × ez + zDisp × dispZ)
+
+**Closed→open blend:**
+- blend = min(1, openAngle / PAGE_FAN_FULL_ANGLE)
+- blend=0 (closed): pages at flat stacked positions (solid block appearance)
+  - Right fan flat: x = ix×ds, z = -pageFrac × pageThicknessHalf
+  - Left fan flat: frontHalf-local positions transformed by openAngle rotation
+- blend=1 (open): pages at spine-attached positions with sqrt*exp displacement
+- final = lerp(flat, open, blend)
+
 4. **Wispy Loose Pages** (LATER — polish phase, lower priority)
-   - A few individual thin page meshes that aren't flush with the page block
+   - A few individual thin page meshes that aren't flush with the page fan
    - Slightly offset/curled, giving the impression of a book with many loose pages
    - **This is a LATER task — after everything else works**
 
-### Edge Detail (page lines on edges)
+### Edge Detail (page lines on edges) — NOT YET IMPLEMENTED
 
-Looking at a closed book from the right (fore-edge), you see ~40-60 thin horizontal lines representing individual page sheets. This is achieved via:
-- A **normal map** on the page block's fore-edge face: horizontal ridges with slight shadowing
-- Generated procedurally in Canvas2D: alternating light/dark lines with slight random variation in spacing
+Looking at a closed book from the right (fore-edge), you should see ~40-60 thin horizontal lines representing individual page sheets. Planned approach:
+- A **normal map** on the page fan's fore-edge vertices: horizontal ridges with slight shadowing
+- Generated procedurally in Canvas2D: alternating light/dark lines with slight random variation
 - The lines must be PARALLEL to the covers (horizontal when the book stands upright)
-- Same treatment for top and bottom edges of the page block
+- Currently the page fan shows individual page strips when closed, which provides some edge detail naturally
 
 ### Cover Bevel Detail
 
@@ -253,7 +300,10 @@ Real book covers have rounded edges from wear and from the binding process:
 
 ### Opening Animation Deformation Sequence
 
-The book opens in stages, with each stage deforming different parts:
+The book opens via `setBookOpenAngle(bookGroup, openAngle)` which:
+1. Rotates frontHalf (front cover only)
+2. Rebuilds spine geometry (Hermite spline with current openAngle)
+3. Updates both page fan vertex positions (spine-attached + blend)
 
 **Stage 1: Pull from shelf** (0.0s - 0.3s)
 - Entire book group translates forward (Z+)
@@ -265,34 +315,32 @@ The book opens in stages, with each stage deforming different parts:
 - Still closed, no deformation
 
 **Stage 3: Cover opens** (1.0s - 2.0s)
-- Front cover rotates around spine hinge (`rotation.y` from 0 to -155°)
-- Left page block rotates with front cover
-- **Spine morph**: interpolates from closed (round) to open (V-shape)
-- The spine splits — a V-shaped gap appears below as the two halves separate
-- Spine vertices shift: the round half-cylinder flattens and splits along its center line
-- Interior pages become visible as cover opens past ~30°
+- `setBookOpenAngle()` called each frame via GSAP proxy tween
+- Front cover rotates around spine hinge (frontHalf.rotation.y = -openAngle)
+- Spine geometry rebuilt: Hermite spline flattens from semicircle to straight line
+- Page fans transition from flat stack to spine-attached wing shape
+- Interior pages (material group 0 on innermost page) become visible
 
 **Stage 4: Pages settle** (2.0s - 2.2s)
 - Subtle bounce/settle on the open pages
 - Interior page content fully visible
 - DoF blur activates on background
 
-### Spine Morph Target Construction
+### Spine Geometry (Hermite Cubic Spline)
 
-The spine morph targets define two vertex positions for each spine vertex:
+The spine is rebuilt each frame as a Hermite cubic spline strip (NOT morph targets).
 
-**Closed state** (morphTargetInfluence = 0):
-- Vertices form a smooth half-cylinder in the X-Z plane
-- Radius = `BOOK_DEPTH / 2`
-- Arc from -π/2 to +π/2 (connecting back cover edge to front cover edge)
+**Hermite parameters:**
+- Endpoints: (0, y, -spineRadius) to (0, y, +spineRadius) — always fixed
+- Back hinge tangent: (-m, 0) — toward -X (spine bulge direction)
+- Front hinge tangent: (cos(α)×m, sin(α)×m) — rotates with front cover
+- Tangent magnitude: `m = 4 × spineRadius × cos(openAngle / 2)`
 
-**Open state** (morphTargetInfluence = 1):
-- Vertices form a V-shape (two flat segments meeting at the bottom)
-- The bottom of the V drops below the book's base plane by ~5mm
-- Each wing of the V connects to its respective cover at the hinge point
-- The angle of the V matches the cover opening angle
-
-The morph is driven by the same GSAP tween that rotates the front cover, keeping everything synchronized.
+**Behavior:**
+- At openAngle=0: m=4r → semicircle bulging toward -X (closed spine)
+- At openAngle=π: m=0 → straight line from -r to +r (flat open)
+- The cos(α/2) scaling eliminates the S-curve zigzag at wide angles
+- Both inner and outer surfaces generated (leather thickness offset along normals)
 
 ### Spine Bands
 
@@ -409,7 +457,7 @@ The current implementation uses **runtime Canvas2D hue-shifting** (not pre-baked
 2. **Per-book leather variants**: `js/textures.js` loads the base leather Color map into a Canvas2D, applies HSL hue-shifting to produce a unique color per book, then creates a new `THREE.CanvasTexture` from the result
 3. **Normal and roughness maps**: shared across all books (not hue-shifted — same leather grain for all)
 4. **Wood textures**: applied to bookshelf geometry with repeat tiling
-5. **Paper textures**: applied to page block geometry
+5. **Paper textures**: applied to page fan geometry (material group 1 = cream paper)
 
 This approach is fast enough for 16 books but produces monotonous results — all books have the same leather pattern, just color-shifted. The build-time factory (above) will replace this with unique per-book cover designs, embossing, icons, and wear patterns.
 
@@ -530,9 +578,10 @@ LINKING → (effect done) → [navigate to URL]
 - Motion: power3.inOut (smooth acceleration/deceleration)
 
 **Stage 3: OPENING — Cover opens, spine deforms** (0.8s)
-- Front cover rotates around spine hinge (rotation.y from 0 to -155°)
-- Left page block rotates with front cover
-- Spine morph: interpolates from closed (round) to open (V-shape)
+- `setBookOpenAngle()` called each frame via GSAP proxy tween
+- Front cover rotates around spine hinge (frontHalf.rotation.y = -openAngle)
+- Spine Hermite spline rebuilt: semicircle → flat as angle increases
+- Page fans blend from flat stack to spine-attached curves
 - Interior pages become visible as cover opens past ~30°
 - DoF blur activates on background (BokehPass aperture opens)
 - Motion: power2.out (gentle deceleration)
@@ -559,10 +608,10 @@ The full animation pipeline in `js/animation.js` is **implemented and functional
 1. **Hover slide** — book slides slightly forward on hover (subtle, ~0.02m Z+)
 2. **Extract perpendicular** — book pulls straight out from shelf (Z+, 0.3s, ease-out)
 3. **Center** — book moves to camera-centered display position (currently z=0.8, 0.6s, power3.inOut) with rotation to face camera
-4. **Open with morph target** — front cover rotates open, spine morph target interpolates from closed (round) to open (V-shape), 0.8s
+4. **Open** — GSAP tweens a proxy `openAngle` from 0 to COVER_OPEN_ANGLE, calling `setBookOpenAngle()` each frame. This rebuilds spine, rotates cover, and updates page fan vertices. 0.8s
 
 **Reverse (close):**
-1. **Close** — cover closes, spine un-deforms (morph target back to 0)
+1. **Close** — `setBookOpenAngle()` tweened back to 0 (spine rebuilds, pages flatten)
 2. **Return** — book moves back to extraction point
 3. **Insert** — book slides back into shelf slot
 
@@ -593,23 +642,24 @@ at a basic level. Think of it as a Vulkan-style pipeline — each module is a pl
 
 ```
 js/
-├── main.js                  # [IMPLEMENTED] Orchestrator: wires modules together
-├── constants.js             # [IMPLEMENTED] Pure data, no deps
-├── scene.js                 # [IMPLEMENTED] Three.js scene/camera/lights/renderer/post-processing
-├── geometry/                # Book geometry sub-library
-│   ├── cover-shell.js       # [IMPLEMENTED] Unified cover shell BufferGeometry with morph targets
-│   ├── cover.js             # [IMPLEMENTED] Book cover geometry (beveled ExtrudeGeometry)
-│   ├── spine.js             # [IMPLEMENTED] Spine geometry with morph targets
-│   ├── page-block.js        # [IMPLEMENTED] Page block geometry + page-edge normal map
-│   └── book-assembly.js     # [IMPLEMENTED] Assembles all parts into a book Group
-├── bookshelf.js             # [IMPLEMENTED] Wooden bookshelf geometry
-├── textures.js              # [IMPLEMENTED] PBR texture loading + Canvas2D hue-shifting
-├── books-manager.js         # [IMPLEMENTED] Creates all books from config, places on shelf
-├── interaction.js           # [IMPLEMENTED] Raycaster + state machine
-├── animation.js             # [IMPLEMENTED] GSAP animation pipeline (all stages)
+├── main.js                  # [ACTIVE] Orchestrator: wires modules together
+├── constants.js             # [ACTIVE] Pure data, no deps — ALL named constants
+├── scene.js                 # [ACTIVE] Three.js scene/camera/lights/renderer/post-processing
+├── geometry/
+│   ├── book-geometry.js     # [ACTIVE] Book assembly + Hermite spine + setBookOpenAngle
+│   ├── page-fan.js          # [ACTIVE] Spine-attached page fan (create + per-frame update)
+│   ├── cover-shell.js       # [UNUSED] Legacy: unified cover shell with morph targets
+│   ├── cover.js             # [UNUSED] Legacy: beveled ExtrudeGeometry cover
+│   ├── spine.js             # [UNUSED] Legacy: spine with morph targets
+│   ├── page-block.js        # [UNUSED] Legacy: rigid page block
+│   └── book-assembly.js     # [UNUSED] Legacy: alternative assembly approach
+├── bookshelf.js             # [ACTIVE] Wooden bookshelf geometry
+├── textures.js              # [ACTIVE] PBR texture loading + Canvas2D hue-shifting
+├── books-manager.js         # [ACTIVE] Creates all books from config, places on shelf
+├── interior-pages.js        # [ACTIVE] Procedural Canvas2D interior page textures
+├── interaction.js           # [ACTIVE] Raycaster + state machine
+├── animation.js             # [ACTIVE] GSAP animation pipeline (all stages)
 ├── parallax.js              # [NOT YET] Optional: mouse parallax effect
-├── linking-panel.js         # [NOT YET] Open book interior content
-├── dni-glyphs.js            # [NOT YET] D'ni symbol generator
 ├── audio.js                 # [NOT YET] Sound effects
 └── effects.js               # [NOT YET] Linking transition visual effects
 ```
@@ -667,10 +717,12 @@ Leather textures are relatively isotropic (no strong grain direction) but must b
 - **Front/back covers**: UV fills the face, orientation doesn't matter much for leather
 - **Spine**: UV U wraps around the curve, UV V goes along height. The spine text is a separate decal/overlay.
 
-### Page Block UV Mapping
-- **Fore-edge (right side of closed book)**: UV maps with Y = page height, X = across pages. Page lines run horizontally (parallel to covers).
-- **Top/bottom edges**: Same page-line pattern, UV rotated 90°.
-- **Front face of page block** (visible surface of exposed pages): plain cream paper UV.
+### Page Fan UV Mapping
+- Each page strip has UVs: U = [0,1] along width (spine→fore-edge), V = [0,1] along height
+- Material group 0 (innermost page outward face) receives interior texture
+- Material group 1 (everything else) receives cream paper material
+- **NOTE**: Closed book fore-edge page lines are NOT yet implemented (the old page-block.js
+  had a normal map for this). This is a future polish task.
 
 ### Book Cover UV Mapping
 - **Exterior face**: Full cover texture (embossing, icon, borders). UV fills the face 1:1.
@@ -727,13 +779,16 @@ All textures must be scaled to physical dimensions:
 ## Success Criteria
 
 - [x] 16 books on a wooden bookshelf with PBR textures (hue-shifted leather, wood grain)
-- [x] Books have realistic geometry (cover shell with morph targets, page blocks, spine)
+- [x] Books have realistic geometry (Hermite spine + separate covers + page fans)
 - [x] Hover slides book out
-- [x] Click opens book with multi-phase animation (extract, center, open with morph)
+- [x] Click opens book with multi-phase animation (extract, center, open)
+- [x] Spine deforms correctly: semicircle (closed) → flat (open), no zigzag
+- [x] Pages attach to spine surface with sqrt*exp curve, smooth closed→open blend
+- [x] Interior page textures visible on innermost page when open (right side)
+- [x] Multi-viewpoint testing passes (front, side, top, 3/4, angle progression)
 - [ ] Books visually distinct beyond color (embossing, patterns, wear) — currently monotonous
-- [ ] Open book shows aged parchment with D'ni text (left) and project screenshot (right)
+- [ ] Left interior page (D'ni text) visible when open — currently hidden behind swung cover
 - [ ] Clicking linking panel triggers sound + visual effect + navigation
 - [ ] Lighting, shadows, and AO make the scene feel real
 - [ ] DoF blur on background when book is open
 - [ ] Passes VLM critique for visual quality
-- [ ] Interior pages visible when book opens (currently broken — position/visibility issue)
